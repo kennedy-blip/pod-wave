@@ -3,9 +3,20 @@
   let loading = $state(false);
   let error = $state('');
   let result = $state(null);
+  let requestId = 0;
+
+  $effect(() => {
+    episode?.id;
+    requestId += 1;
+    loading = false;
+    error = '';
+    result = null;
+  });
 
   async function generate() {
     if (loading || !episode) return;
+    const thisRequest = ++requestId;
+    const requestedEpisodeId = episode.id;
     const description = String(episode.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
     if (description.length < 40) {
       error = 'This feed does not include enough show notes to create a reliable brief yet.';
@@ -26,11 +37,13 @@
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `AI brief unavailable (HTTP ${response.status})`);
-      result = data;
+      if (thisRequest === requestId && requestedEpisodeId === episode?.id) result = data;
     } catch (err) {
-      error = err.message || 'Could not create episode insights. Please try again.';
+      if (thisRequest === requestId && requestedEpisodeId === episode?.id) {
+        error = err.message || 'Could not create episode insights. Please try again.';
+      }
     } finally {
-      loading = false;
+      if (thisRequest === requestId) loading = false;
     }
   }
 </script>
