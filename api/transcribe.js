@@ -85,7 +85,8 @@ export default async function handler(req,res){
   try{return res.status(200).json(await fetchPublisherTranscript(transcriptUrl));}
   catch(error){return res.status(502).json({error:error?.message||'Could not load publisher transcript.'});}
  }
- if(!process.env.GROQ_API_KEY)return res.status(503).json({error:'Add GROQ_API_KEY to Vercel environment variables and redeploy.'});
+ const apiKey=String(req.headers['x-groq-api-key']||'').trim();
+ if(!apiKey||apiKey.length>512)return res.status(401).json({error:'Connect your Groq API key in Settings to transcribe episode audio.'});
  if(!await enforceAiRateLimit(req,res,'transcribe',2,60))return;
  try{
   const audio=await fetchAudio(audioUrl),form=new FormData();
@@ -93,11 +94,11 @@ export default async function handler(req,res){
   form.append('model',process.env.GROQ_TRANSCRIPTION_MODEL||'whisper-large-v3-turbo');
   form.append('response_format','verbose_json');form.append('timestamp_granularities[]','segment');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),55000);
-  let upstream;try{upstream=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',signal:controller.signal,headers:{Authorization:'Bearer '+process.env.GROQ_API_KEY},body:form});}finally{clearTimeout(timer);}
+  let upstream;try{upstream=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',signal:controller.signal,headers:{Authorization:'Bearer '+apiKey},body:form});}finally{clearTimeout(timer);}
   const data=await upstream.json().catch(()=>({}));
   if(!upstream.ok)return res.status(upstream.status===429?429:502).json({error:upstream.status===429?'Groq transcription is busy. Try again shortly.':'Groq could not transcribe this audio. Check model availability and account limits.'});
   const transcript=String(data.text||'').trim().slice(0,120000);if(!transcript)throw new Error('Groq returned an empty transcript.');
   const segments=Array.isArray(data.segments)?data.segments.slice(0,4000).map(s=>({start:Math.max(0,Number(s.start)||0),end:Math.max(0,Number(s.end)||0),text:String(s.text||'').trim().slice(0,1200)})).filter(s=>s.text):[];
-  return res.status(200).json({transcript,segments,language:data.language||null,duration:Number(data.duration)||null,source:'groq-whisper',model:data.model||process.env.GROQ_TRANSCRIPTION_MODEL||'whisper-large-v3-turbo'});
+  return res.status(200).json({transcript,segments,language:data.language||null,duration:Number(data.duration)||null,source:'groq-whisper',model:data.model||'whisper-large-v3-turbo'});
  }catch(error){console.error('[pod-wave transcription]',error?.message||'unknown error');return res.status(error?.statusCode||502).json({error:error?.message||'Could not transcribe episode.'});}
 }
