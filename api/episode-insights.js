@@ -28,7 +28,7 @@ async function checkRateLimit(req) {
     ]),
   });
   const commands = await response.json().catch(() => null);
-  if (!response.ok || !Array.isArray(commands) || commands[0]?.error) {
+  if (!response.ok || !Array.isArray(commands) || commands.some((command) => command?.error)) {
     throw new Error('Distributed rate-limit service unavailable');
   }
   const count = Number(commands[0]?.result);
