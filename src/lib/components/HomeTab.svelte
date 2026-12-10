@@ -7,6 +7,7 @@
   let failed = $state(false);
   let recommendations = $state([]);
   let recommendationLoading = $state(false);
+  let recommendationRequest = 0;
 
   const countries = [
     { code:'ke', label:'Kenya' }, { code:'us', label:'Worldwide' },
@@ -14,8 +15,13 @@
     { code:'gb', label:'United Kingdom' }, { code:'in', label:'India' },
   ];
 
+  $effect(() => {
+    if (trends.length) void loadRecommendations(trends);
+  });
+
   async function loadRecommendations(items) {
-    if (!listeningHistory.length && !subscriptions.length) { recommendations = []; return; }
+    const request = ++recommendationRequest;
+    if (!listeningHistory.length && !subscriptions.length) { recommendations = []; recommendationLoading = false; return; }
     recommendationLoading = true;
     try {
       const candidates = items.slice(0, 24).map((item, index) => ({ id: `trend-${index}`, title: item.title, author: item.author, genre: item.genre }));
@@ -26,9 +32,9 @@
       }) });
       if (!response.ok) throw new Error('Recommendations unavailable');
       const data = await response.json();
-      recommendations = (data.picks || []).map((pick) => ({ ...items[Number(pick.id.replace('trend-', ''))], reason: pick.reason })).filter((item) => item.title);
-    } catch { recommendations = []; }
-    finally { recommendationLoading = false; }
+      if (request === recommendationRequest) recommendations = (data.picks || []).map((pick) => ({ ...items[Number(pick.id.replace('trend-', ''))], reason: pick.reason })).filter((item) => item.title);
+    } catch { if (request === recommendationRequest) recommendations = []; }
+    finally { if (request === recommendationRequest) recommendationLoading = false; }
   }
 
   async function loadTrends() {
@@ -39,7 +45,6 @@
       if (!response.ok) throw new Error('Trends unavailable');
       const data = await response.json();
       trends = data.results || [];
-      await loadRecommendations(trends);
     } catch {
       failed = true;
       trends = [];
