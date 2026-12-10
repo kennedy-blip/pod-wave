@@ -41,7 +41,7 @@
     const id=episode.id;
     transcribing=true;error='';result=null;answer=null;chapters=[];
     try {
-      const response=await fetch('/api/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audioUrl:episode.enclosureUrl})});
+      const response=await fetch('/api/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(episode.transcriptUrl?{transcriptUrl:episode.transcriptUrl}:{audioUrl:episode.enclosureUrl})});
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||`Transcription failed (HTTP ${response.status})`);
       if(episode?.id!==id)return;
@@ -101,8 +101,8 @@
   {#if transcript}
     <div class="transcript-status"><span>✓ Transcript saved on this device</span><small>{transcript.language ? transcript.language.toUpperCase() : 'Detected language'} · {transcript.segments?.length || 0} timed segments</small></div>
   {:else}
-    <button class="insights-button secondary" onclick={transcribe} disabled={transcribing||!episode?.enclosureUrl}>{transcribing?'Transcribing audio with Groq…':'♫ Transcribe this episode'}</button>
-    <p class="limit-note">Audio transcription supports episodes up to 24 MB per request. Usage is subject to your Groq account limits.</p>
+    <button class="insights-button secondary" onclick={transcribe} disabled={transcribing||(!episode?.enclosureUrl&&!episode?.transcriptUrl)}>{transcribing?'Loading transcript / transcribing audio…':'♫ Create transcript'}</button>
+    <p class="limit-note">Publisher transcripts load directly when available. Otherwise audio transcription supports files up to 24 MB per request and uses your Groq account quota.</p>
   {/if}
 
   <div class="action-row">
