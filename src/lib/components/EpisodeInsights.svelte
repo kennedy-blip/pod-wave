@@ -1,5 +1,5 @@
 <script>
-  import { vaultGet, vaultGetAll, vaultPut } from '../db/vault.js';
+  import { vaultGet, vaultGetAll, vaultPut, vaultDelete } from '../db/vault.js';
 
   let { episode = null, onSeek } = $props();
   let loading = $state(false);
@@ -76,6 +76,12 @@
     finally { if(requestId===token)loading=false; }
   }
 
+  async function removeTranscript() {
+    if (!episode) return;
+    await vaultDelete('studio', `transcript:${episode.id}`);
+    transcript = null; result = null; answer = null; chapters = []; showTranscript = false;
+  }
+
   async function saveTakeaway() {
     const value=note.trim();
     if(!value||!episode)return;
@@ -84,7 +90,6 @@
     takeaways=[item,...takeaways];note='';
   }
   async function removeTakeaway(item) {
-    const { vaultDelete }=await import('../db/vault.js');
     await vaultDelete('studio',item.id);
     takeaways=takeaways.filter(x=>x.id!==item.id);
   }
@@ -99,7 +104,7 @@
   <p class="insights-intro">Create a brief from publisher notes or transcribe the audio for timestamped questions and chapter suggestions.</p>
 
   {#if transcript}
-    <div class="transcript-status"><span>✓ Transcript saved on this device</span><small>{transcript.language ? transcript.language.toUpperCase() : 'Detected language'} · {transcript.segments?.length || 0} timed segments</small></div>
+    <div class="transcript-status"><span>✓ Transcript saved on this device</span><small>{transcript.language ? transcript.language.toUpperCase() : 'Detected language'} · {transcript.segments?.length || 0} timed segments</small><button class="minor-button" onclick={removeTranscript}>Remove</button></div>
   {:else}
     <button class="insights-button secondary" onclick={transcribe} disabled={transcribing||(!episode?.enclosureUrl&&!episode?.transcriptUrl)}>{transcribing?'Loading transcript / transcribing audio…':'♫ Create transcript'}</button>
     <p class="limit-note">Publisher transcripts load directly when available. Otherwise audio transcription supports files up to 24 MB per request and uses your Groq account quota.</p>
