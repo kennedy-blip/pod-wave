@@ -47,6 +47,11 @@ jobs:
 
       - name: Generate Android project and build APK
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/podwave-native-plugins
@@ -68,10 +73,20 @@ jobs:
           cd ..
           APK_UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
           test -s "$APK_UNSIGNED"
-          keytool -genkeypair -v -keystore /tmp/podwave-release.jks -storepass podwave-temp -keypass podwave-temp -alias podwave -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=POD-WAVE Temporary Build,O=POD-WAVE,C=KE"
           BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/apksigner" sign --ks /tmp/podwave-release.jks --ks-pass pass:podwave-temp --key-pass pass:podwave-temp --out pod-wave-android.apk "$APK_UNSIGNED"
-          "$BUILD_TOOLS/apksigner" verify pod-wave-android.apk
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/podwave-release.jks
+            test -s /tmp/podwave-release.jks
+            "$BUILD_TOOLS/apksigner" sign --ks /tmp/podwave-release.jks --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass "pass:$ANDROID_KEY_PASSWORD" --out pod-wave-android.apk "$APK_UNSIGNED"
+          elif [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            echo "::error::Persistent Android signing secrets are required for production releases. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+            exit 1
+          else
+            echo "::warning::Using a temporary signing key for this non-production validation build only."
+            keytool -genkeypair -v -keystore /tmp/podwave-release.jks -storepass podwave-temp -keypass podwave-temp -alias podwave -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=POD-WAVE CI Validation,O=POD-WAVE,C=KE"
+            "$BUILD_TOOLS/apksigner" sign --ks /tmp/podwave-release.jks --ks-pass pass:podwave-temp --key-pass pass:podwave-temp --out pod-wave-android.apk "$APK_UNSIGNED"
+          fi
+          "$BUILD_TOOLS/apksigner" verify --verbose pod-wave-android.apk
 
       - name: Upload installable APK artifact
         uses: actions/upload-artifact@v4
@@ -103,4 +118,4 @@ jobs:
           files: pod-wave-android.apk
           body: |
             Installable Android release build of POD-WAVE.
-            Note: this initial automated pipeline uses a temporary signing certificate. Configure a persistent Android signing keystore in GitHub Actions secrets before distributing upgradeable production releases.
+            This APK is signed with the repository's persistent Android release keystore.
