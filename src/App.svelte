@@ -283,6 +283,7 @@
     open={activeDrawer === 'discover'}
     onClose={() => (activeDrawer = null)}
     onAddFeedUrl={addFeedUrl}
+    onGoToLibrary={() => { activeTab = 'library'; activeDrawer = null; }}
   />
 </div>
 
