@@ -1,6 +1,7 @@
 <script>
   let { open = false, onClose, onAddFeedUrl, onGoToLibrary } = $props();
   let search = $state('');
+  let feedUrl = $state('');
   let country = $state('KE');
   let results = $state([]);
   let searching = $state(false);
@@ -91,8 +92,8 @@
 
       <div class="manual-add">
         <div><h3>Add by RSS link</h3><p>Have a podcast feed URL? Paste it here.</p></div>
-        <form onsubmit={(event) => { event.preventDefault(); if (search.trim().startsWith('http')) subscribe(search.trim()); }}>
-          <input bind:value={search} type="url" placeholder="https://example.com/podcast.xml" aria-label="Podcast RSS feed URL" />
+        <form onsubmit={(event) => { event.preventDefault(); if (feedUrl.trim()) subscribe(feedUrl.trim()); }}>
+          <input bind:value={feedUrl} type="url" placeholder="https://example.com/podcast.xml" aria-label="Podcast RSS feed URL" />
           <button class="search-button" type="submit" disabled={!!subscribing}>Add feed</button>
         </form>
       </div>
