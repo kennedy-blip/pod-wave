@@ -28,6 +28,9 @@
   let rate = $state(1);
   let sleepRemainingMs = $state(null);
   let downloadStates = $state({});
+  const currentArtwork = $derived(
+    subscriptions.find((item) => item.id === currentEpisode?.subId)?.artworkUrl || null
+  );
 
   const player = createPlayer({
     onStateChange: (state) => (playing = state === 'playing'),
@@ -259,6 +262,7 @@
 
   <NowPlaying
     episode={currentEpisode}
+    artworkUrl={currentArtwork}
     {playing}
     {positionSec}
     {durationSec}
@@ -289,8 +293,8 @@
 
 <style>
   .app-shell { min-height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); }
-  .main-content { flex:1; min-height:0; overflow-y:auto; padding-bottom:110px; }
-  .bottom-dock { position:fixed; z-index:35; bottom:max(12px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(390px,calc(100% - 28px)); display:flex; gap:6px; padding:7px; border:1px solid var(--border); border-radius:16px; background:rgba(13,20,30,.94); box-shadow:0 12px 40px rgba(0,0,0,.3); backdrop-filter:blur(18px); }
-  .nav-item { flex:1; border:0; border-radius:11px; padding:11px 12px; background:transparent; color:#aab8c9; font-size:13px; font-weight:700; cursor:pointer; }
-  .nav-item.active { color:#061b19; background:var(--accent); }
+  .main-content { flex:1; min-height:0; overflow-y:auto; padding-bottom:120px; }
+  .bottom-dock { position:fixed; z-index:35; bottom:max(12px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(390px,calc(100% - 28px)); display:flex; gap:6px; padding:7px; border:1px solid var(--border); border-radius:18px; background:rgba(13,20,30,.88); box-shadow:0 18px 48px rgba(0,0,0,.34); backdrop-filter:blur(22px); }
+  .nav-item { flex:1; border:0; border-radius:12px; padding:11px 12px; background:transparent; color:#aab8c9; font-size:13px; font-weight:700; cursor:pointer; transition:background .2s ease,color .2s ease; }
+  .nav-item.active { color:#061b19; background:var(--accent); box-shadow:0 5px 18px rgba(100,227,194,.18); }
 </style>
