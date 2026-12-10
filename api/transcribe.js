@@ -91,7 +91,7 @@ export default async function handler(req,res){
  try{
   const audio=await fetchAudio(audioUrl),form=new FormData();
   form.append('file',new Blob([audio.buffer],{type:audio.type}),'podcast-audio');
-  form.append('model',process.env.GROQ_TRANSCRIPTION_MODEL||'whisper-large-v3-turbo');
+  form.append('model','whisper-large-v3-turbo');
   form.append('response_format','verbose_json');form.append('timestamp_granularities[]','segment');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),55000);
   let upstream;try{upstream=await fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',signal:controller.signal,headers:{Authorization:'Bearer '+apiKey},body:form});}finally{clearTimeout(timer);}
