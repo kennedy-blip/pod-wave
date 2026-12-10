@@ -57,8 +57,8 @@ export default async function handler(req,res) {
     const chapters=(Array.isArray(parsed.chapters)?parsed.chapters:[]).slice(0,12).map(ch=>{
       const proposed=Number(ch.startSec);
       const grounded=starts.reduce((best,value)=>Math.abs(value-proposed)<Math.abs(best-proposed)?value:best,starts[0]);
-      return {startSec:grounded,title:cleanText(ch.title,100),summary:cleanText(ch.summary,240)};
-    }).filter(ch=>Number.isFinite(ch.startSec)&&Number.isFinite(Number(parsed.chapters?.find(x=>x.title===ch.title)?.startSec))&&Math.abs(ch.startSec-Number(parsed.chapters.find(x=>x.title===ch.title).startSec))<=2&&ch.title).sort((a,b)=>a.startSec-b.startSec);
+      return {startSec:grounded,delta:Math.abs(grounded-proposed),title:cleanText(ch.title,100),summary:cleanText(ch.summary,240)};
+    }).filter(ch=>Number.isFinite(ch.delta)&&ch.delta<=2&&ch.title).sort((a,b)=>a.startSec-b.startSec).map(({delta,...chapter})=>chapter);
     const unique=chapters.filter((ch,i)=>i===0||ch.startSec!==chapters[i-1].startSec);
     return res.status(200).json({chapters:unique,source:'timestamped-transcript'});
   } catch(error) {
