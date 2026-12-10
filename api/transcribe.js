@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { enforceAiRateLimit } from '../src/lib/server/ai.js';
 
 const MAX_AUDIO_BYTES=24*1024*1024;
+const MAX_TRANSCRIPT_BYTES=2*1024*1024;
 function privateIp(ip){
  const v=isIP(ip);
  if(v===4){const [a,b]=ip.split('.').map(Number);return a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&(b===168||b===0))||(a===198&&(b===18||b===19));}
@@ -17,6 +18,42 @@ async function publicUrl(value){
  if(isIP(host)){if(privateIp(host))throw new Error('Private network hosts are blocked.');}
  else {const addresses=await lookup(host,{all:true,verbatim:true});if(!addresses.length||addresses.some(x=>privateIp(x.address)))throw new Error('Audio host must resolve only to public addresses.');}
  return u;
+}
+function parseTimestamp(value){
+ const parts=value.replace(',','.').split(':').map(Number);
+ if(parts.some(x=>!Number.isFinite(x)))return null;
+ return parts.length===3?parts[0]*3600+parts[1]*60+parts[2]:parts.length===2?parts[0]*60+parts[1]:null;
+}
+function parseTranscriptText(raw){
+ const source=String(raw||'').replace(/^\\uFEFF/,'').trim();
+ const blocks=source.split(/\\r?\\n\\s*\\r?\\n/);
+ const segments=[];
+ for(const block of blocks){
+  const lines=block.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+  const timing=lines.find(line=>line.includes('-->'));
+  if(!timing)continue;
+  const match=/(\\d{1,2}:\\d{2}(?::\\d{2})?[.,]\\d{1,3})\\s*-->\\s*(\\d{1,2}:\\d{2}(?::\\d{2})?[.,]\\d{1,3})/.exec(timing);
+  if(!match)continue;
+  const start=parseTimestamp(match[1]),end=parseTimestamp(match[2]);
+  const text=lines.slice(lines.indexOf(timing)+1).join(' ').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();
+  if(text&&start!==null)segments.push({start,end:end??start,text:text.slice(0,1200)});
+ }
+ const transcript=segments.length?segments.map(s=>s.text).join(' '):source.replace(/^WEBVTT[^\\n]*\\n/i,'').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();
+ if(!transcript)throw new Error('Publisher transcript was empty or in an unsupported format.');
+ return {transcript:transcript.slice(0,120000),segments:segments.slice(0,4000),language:null,duration:segments.at(-1)?.end||null,source:'publisher-transcript'};
+}
+async function fetchPublisherTranscript(value){
+ let u=await publicUrl(value);
+ for(let i=0;i<=4;i++){
+  const r=await fetch(u,{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'User-Agent':'POD-WAVE/1.0','Accept':'text/vtt,text/plain,application/json,application/xml,*/*;q=0.5'}});
+  if([301,302,303,307,308].includes(r.status)){const loc=r.headers.get('location');await r.body?.cancel().catch(()=>{});if(!loc||i===4)throw new Error('Too many transcript redirects.');u=await publicUrl(new URL(loc,u).toString());continue;}
+  if(!r.ok||!r.body)throw new Error('Publisher transcript returned HTTP '+r.status+'.');
+  if(Number(r.headers.get('content-length')||0)>MAX_TRANSCRIPT_BYTES){await r.body.cancel().catch(()=>{});throw new Error('Publisher transcript exceeds the 2 MB limit.');}
+  const reader=r.body.getReader(),chunks=[];let size=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_TRANSCRIPT_BYTES){await reader.cancel().catch(()=>{});throw new Error('Publisher transcript exceeds the 2 MB limit.');}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
+  return parseTranscriptText(Buffer.concat(chunks).toString('utf8'));
+ }
+ throw new Error('Unable to fetch publisher transcript.');
 }
 async function fetchAudio(value){
  let u=await publicUrl(value);
@@ -37,10 +74,17 @@ async function fetchAudio(value){
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  if(req.method!=='POST'){res.setHeader('Allow','POST');return res.status(405).json({error:'Method not allowed'});}
- if(!process.env.GROQ_API_KEY)return res.status(503).json({error:'Add GROQ_API_KEY to Vercel environment variables and redeploy.'});
+ 
  let body=req.body;if(typeof body==='string'){try{body=JSON.parse(body);}catch{body=null;}}
+ const transcriptUrl=typeof body?.transcriptUrl==='string'?body.transcriptUrl.slice(0,4096):'';
  const audioUrl=typeof body?.audioUrl==='string'?body.audioUrl.slice(0,4096):'';
- if(!audioUrl)return res.status(400).json({error:'Episode audio URL is required.'});
+ if(!transcriptUrl&&!audioUrl)return res.status(400).json({error:'A publisher transcript URL or episode audio URL is required.'});
+ if(transcriptUrl){
+  if(!await enforceAiRateLimit(req,res,'publisher-transcript',10,60))return;
+  try{return res.status(200).json(await fetchPublisherTranscript(transcriptUrl));}
+  catch(error){return res.status(502).json({error:error?.message||'Could not load publisher transcript.'});}
+ }
+ if(!process.env.GROQ_API_KEY)return res.status(503).json({error:'Add GROQ_API_KEY to Vercel environment variables and redeploy.'});
  if(!await enforceAiRateLimit(req,res,'transcribe',2,60))return;
  try{
   const audio=await fetchAudio(audioUrl),form=new FormData();
