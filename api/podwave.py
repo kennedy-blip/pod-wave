@@ -90,7 +90,7 @@ class handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/vnd.android.package-archive")
             self.send_header("Content-Disposition", 'attachment; filename="podwave-bootstrap.apk"')
             self.send_header("Content-Length", str(len(apk)))
-            self.send_header("X-Podwave-Label", "Bootstrap Package — install the CI build for the native app")
+            self.send_header("X-Podwave-Label", "Bootstrap Package - install the CI build for the native app")
             self.end_headers()
             self.wfile.write(apk)
             return
