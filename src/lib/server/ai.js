@@ -22,9 +22,9 @@ export async function enforceAiRateLimit(req,res,scope,max=5,windowSeconds=60) {
   } catch(error){console.error('[pod-wave ai protection]',error?.message);res.status(503).json({error:'AI is unavailable because request protection could not be verified.'});return false;}
 }
 
-export async function groqChat(messages,{temperature=0.2,maxTokens=1200,json=false,timeoutMs=30000}={}) {
-  const key=process.env.GROQ_API_KEY;
-  if(!key)throw Object.assign(new Error('Add GROQ_API_KEY to Vercel environment variables and redeploy.'),{statusCode:503});
+export async function groqChat(messages,{apiKey,temperature=0.2,maxTokens=1200,json=false,timeoutMs=30000}={}) {
+  const key=typeof apiKey==='string'?apiKey.trim():'';
+  if(!key||key.length>512)throw Object.assign(new Error('Connect your Groq API key in Settings to use AI features.'),{statusCode:401});
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try {
     const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal:controller.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.GROQ_MODEL||'openai/gpt-oss-20b',messages,temperature,max_completion_tokens:maxTokens,...(json?{response_format:{type:'json_object'}}:{})})});
