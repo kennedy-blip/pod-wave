@@ -27,7 +27,7 @@ export async function groqChat(messages,{temperature=0.2,maxTokens=1200,json=fal
   if(!key)throw Object.assign(new Error('Add GROQ_API_KEY to Vercel environment variables and redeploy.'),{statusCode:503});
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   try {
-    const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal:controller.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.GROQ_MODEL||'llama-3.3-70b-versatile',messages,temperature,max_completion_tokens:maxTokens,...(json?{response_format:{type:'json_object'}}:{})})});
+    const response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal:controller.signal,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({model:process.env.GROQ_MODEL||'openai/gpt-oss-20b',messages,temperature,max_completion_tokens:maxTokens,...(json?{response_format:{type:'json_object'}}:{})})});
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw Object.assign(new Error(response.status===429?'Groq is busy or its rate limit has been reached.':'Groq could not complete this request. Check the model and account quota.'),{statusCode:response.status===429?429:502});
     const content=data.choices?.[0]?.message?.content;
