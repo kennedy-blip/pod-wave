@@ -53,10 +53,12 @@ export default async function handler(req,res) {
       const citations=Array.isArray(parsed.citations)?[...new Set(parsed.citations.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<segments.length))].slice(0,12):[];
       return res.status(200).json({answer:cleanText(parsed.answer,3000)||'The available episode material does not establish an answer.',citations:segments.length?citations:[],source:segments.length?'timestamped-transcript':transcript?'transcript':'publisher-show-notes'});
     }
-    const validStarts=new Set(segments.map(s=>s.start));
-    const chapters=(Array.isArray(parsed.chapters)?parsed.chapters:[]).slice(0,12).map(ch=>({
-      startSec:Number(ch.startSec),title:cleanText(ch.title,100),summary:cleanText(ch.summary,240),
-    })).filter(ch=>Number.isFinite(ch.startSec)&&validStarts.has(ch.startSec)&&ch.title).sort((a,b)=>a.startSec-b.startSec);
+    const starts=segments.map(s=>s.start);
+    const chapters=(Array.isArray(parsed.chapters)?parsed.chapters:[]).slice(0,12).map(ch=>{
+      const proposed=Number(ch.startSec);
+      const grounded=starts.reduce((best,value)=>Math.abs(value-proposed)<Math.abs(best-proposed)?value:best,starts[0]);
+      return {startSec:grounded,title:cleanText(ch.title,100),summary:cleanText(ch.summary,240)};
+    }).filter(ch=>Number.isFinite(ch.startSec)&&Number.isFinite(Number(parsed.chapters?.find(x=>x.title===ch.title)?.startSec))&&Math.abs(ch.startSec-Number(parsed.chapters.find(x=>x.title===ch.title).startSec))<=2&&ch.title).sort((a,b)=>a.startSec-b.startSec);
     const unique=chapters.filter((ch,i)=>i===0||ch.startSec!==chapters[i-1].startSec);
     return res.status(200).json({chapters:unique,source:'timestamped-transcript'});
   } catch(error) {
