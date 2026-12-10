@@ -4,9 +4,9 @@ const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 120000;
 
 function isPrivateHost(hostname) {
-  const host = String(hostname || '').toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
-  const ipv4 = /^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/.exec(host);
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
   if (ipv4) {
     const octets = ipv4.slice(1).map(Number);
     if (octets.some((part) => part > 255)) return true;
@@ -81,9 +81,9 @@ async function fetchUpstream(initialUrl, req, signal) {
 }
 
 function isMediaResponse(target, contentType) {
-  return /^audio\\//i.test(contentType) ||
-    /^video\\//i.test(contentType) ||
-    /\\.(mp3|m4a|m4b|aac|ogg|opus|wav|flac|mp4|m4v|webm)(?:$|[?#])/i.test(target.href);
+  return /^audio\//i.test(contentType) ||
+    /^video\//i.test(contentType) ||
+    /\.(mp3|m4a|m4b|aac|ogg|opus|wav|flac|mp4|m4v|webm)(?:$|[?#])/i.test(target.href);
 }
 
 async function streamResponse(upstream, res, maxBytes) {
