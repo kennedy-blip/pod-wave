@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { enforceAiRateLimit } from './_lib/ai.js';
+import { enforceAiRateLimit } from '../src/lib/server/ai.js';
 
 const MAX_AUDIO_BYTES=24*1024*1024;
 function privateIp(ip){
