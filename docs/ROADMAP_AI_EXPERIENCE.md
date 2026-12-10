@@ -18,12 +18,14 @@ Set these variables in the Vercel project environment and redeploy:
 
 - `OPENAI_API_KEY` — required, server-side secret.
 - `OPENAI_MODEL` — optional; defaults to `gpt-4o-mini`.
+- `UPSTASH_REDIS_REST_URL` — required distributed rate-limit store URL.
+- `UPSTASH_REDIS_REST_TOKEN` — required server-side Upstash REST token.
 
 Until the key is configured, the AI panel returns a clear setup message and the rest of POD-WAVE remains usable.
 
 ### Production safety gate
 
-Before enabling AI for a public audience, add a distributed per-IP/user rate limit and usage budget at the edge or through a shared store. The endpoint currently enforces method, input length, output shape, and upstream timeout limits, but those are not a substitute for distributed rate limiting. Monitor provider usage and set a spend limit.
+The endpoint now fails closed unless Upstash Redis REST is configured. It applies a distributed limit of five episode-brief requests per IP per 60-second window. The endpoint also bounds input length and upstream timeout. Add provider usage budgets and monitor spend before public launch; the IP limit is a basic abuse-control layer, not account-level entitlement management.
 
 ## Phase 2 — Transcript-aware intelligence
 
