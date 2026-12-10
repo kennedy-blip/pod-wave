@@ -1,0 +1,35 @@
+node_modules/
+dist/
+build/
+out/
+target/
+coverage/
+*.log
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.local/
+.next/
+.turbo/
+.vite/
+.svelte-kit/
+.parcel-cache/
+.playwright-cli/
+.nox/
+.tox/
+# Local env / secrets
+.env
+.env.*
+!.env.example
+# Android local build outputs (CI produces the signed release)
+android/app/build/
+android/.gradle/
+android/local.properties
+# Generated starter audio is committed (offline-first), but keep scratch out
+*.tmp
+*.bak

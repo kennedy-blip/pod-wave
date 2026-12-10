@@ -1,0 +1,192 @@
+:root,
+[data-theme='obsidian'] {
+  --bg: #080a10;
+  --bg-rgb: 0.031, 0.039, 0.063;
+  --surface: rgba(18, 22, 34, 0.68);
+  --surface-strong: rgba(24, 29, 44, 0.86);
+  --text: #f3f5fa;
+  --text-muted: #98a2b8;
+  --accent: #5eead4;
+  --accent-2: #818cf8;
+  --border: rgba(255, 255, 255, 0.14);
+  --blur: 18px;
+  --light-x: 50%;
+  --light-y: 25%;
+}
+
+[data-theme='frost'] {
+  --bg: #eef2f8;
+  --bg-rgb: 0.933, 0.949, 0.973;
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-strong: rgba(255, 255, 255, 0.9);
+  --text: #0f172a;
+  --text-muted: #475569;
+  --accent: #0284c7;
+  --accent-2: #6366f1;
+  --border: rgba(15, 23, 42, 0.12);
+  --blur: 18px;
+}
+
+[data-theme='night-booth'] {
+  --bg: #0a0302;
+  --bg-rgb: 0.039, 0.012, 0.008;
+  --surface: rgba(26, 10, 6, 0.76);
+  --surface-strong: rgba(36, 14, 8, 0.92);
+  --text: #ffb38a;
+  --text-muted: #b86843;
+  --accent: #ff5b00;
+  --accent-2: #ff3b00;
+  --border: rgba(255, 91, 0, 0.24);
+  --blur: 16px;
+}
+
+[data-theme='eco-glass'] {
+  --bg: #10141c;
+  --bg-rgb: 0.063, 0.078, 0.11;
+  --surface: rgba(24, 30, 42, 0.94);
+  --surface-strong: rgba(30, 38, 52, 0.98);
+  --text: #e2e8f0;
+  --text-muted: #94a3b8;
+  --accent: #38bdf8;
+  --accent-2: #34d399;
+  --border: rgba(255, 255, 255, 0.12);
+  --blur: 0px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.glass-panel {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(var(--blur)) saturate(1.4);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(1.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 12px 40px rgba(0, 0, 0, 0.32);
+}
+
+[data-theme='eco-glass'] .glass-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 0);
+  background-size: 6px 6px;
+}
+
+.glass-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    circle at var(--light-x) var(--light-y),
+    rgba(94, 234, 212, 0.45),
+    rgba(129, 140, 248, 0.25) 35%,
+    transparent 70%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.depth-surface {
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center center;
+}
+
+.depth-surface.pushed {
+  transform: scale(0.94);
+  border-radius: 28px;
+  filter: blur(8px);
+  overflow: hidden;
+}
+
+.squish-card {
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.squish-card:hover {
+  transform: scale(1.015);
+}
+.squish-card:active {
+  transform: scale(0.96);
+}
+
+.play-pill {
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.play-pill:active {
+  transform: scale(0.92);
+}
+
+.gooey-dock {
+  filter: url(#podwave-goo);
+}
+
+.grain-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0.035;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-strong);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn:hover {
+  border-color: var(--accent);
+}
+.btn-accent {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #061018;
+  border: none;
+}
+.badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.badge-open {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.4);
+}
+.badge-warn {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.4);
+}
