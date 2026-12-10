@@ -1,117 +1,30 @@
 <script>
-  let {
-    rbacTier = 'Pro',
-    theme = 'obsidian',
-    viewMode = 'desktop',
-    online = true,
-    onCycleRbac,
-    onCycleTheme,
-    onToggleView,
-    onAddFeedUrl,
-    onOpenDownload,
-    onOpenGatekeeper,
-    onOpenAdmin,
-    searchInputRef = $bindable(),
-  } = $props();
-
-  let urlInput = $state('');
-
-  function submitFeed(e) {
-    e.preventDefault();
-    const val = urlInput.trim();
-    if (!val) return;
-    onAddFeedUrl?.(val);
-    urlInput = '';
-  }
+  let { online = true, onOpenDiscover } = $props();
 </script>
 
-<header class="hdr glass-panel">
-  <div class="brand">
-    <span class="logo-dot"></span>
-    <span class="logo-text">POD-WAVE</span>
-    <span class="badge" title="Online/Offline status">{online ? 'ONLINE' : 'OFFLINE — cached'}</span>
-  </div>
-
-  <form class="cmd-bar" onsubmit={submitFeed}>
-    <input
-      bind:this={searchInputRef}
-      bind:value={urlInput}
-      type="url"
-      placeholder="Add RSS/Atom URL (/ to focus) — fetched via labelled /api/proxy"
-      aria-label="Add RSS or Atom feed URL"
-    />
-    <button class="btn btn-accent" type="submit">Add</button>
-  </form>
-
-  <div class="hdr-actions">
-    <button class="btn" onclick={onToggleView} title="Toggle Desktop / Mobile APK Frame Preview">
-      {viewMode === 'desktop' ? 'Desktop' : 'Mobile APK Frame'}
-    </button>
-    <button class="btn" onclick={onCycleTheme} title="Switch theme">
-      {theme}
-    </button>
-    <button class="btn" onclick={onCycleRbac} title="Switch RBAC tier">
-      {rbacTier}
-    </button>
-    {#if rbacTier === 'Admin'}
-      <button class="btn" onclick={onOpenAdmin} title="Admin Inspector">Inspector</button>
-    {/if}
-    <button class="btn" onclick={onOpenGatekeeper} title="Sensors & Permissions">Sensors</button>
-    <button class="btn btn-accent" onclick={onOpenDownload} title="APK Download Hub">APK</button>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="POD-WAVE home">
+    <span class="brand-mark">P</span>
+    <span><strong>POD-WAVE</strong><small>Listen to what moves you.</small></span>
+  </a>
+  <div class="topbar-actions">
+    <span class="connection" class:offline={!online}><i></i>{online ? 'Online' : 'Offline'}</span>
+    <button class="discover-button" onclick={onOpenDiscover}>Find podcasts <span>↗</span></button>
   </div>
 </header>
 
 <style>
-  .hdr {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 14px;
-    border-radius: 16px;
-    margin: 10px 14px 6px;
-    z-index: 20;
-    flex-wrap: wrap;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    font-size: 14px;
-  }
-  .logo-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    box-shadow: 0 0 12px var(--accent);
-  }
-  .cmd-bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    max-width: 440px;
-  }
-  .cmd-bar input {
-    width: 100%;
-    background: rgba(0, 0, 0, 0.22);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 999px;
-    padding: 6px 12px;
-    font-size: 12px;
-    outline: none;
-  }
-  .cmd-bar input:focus {
-    border-color: var(--accent);
-  }
-  .hdr-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
+  .topbar { width:min(1080px,100%); margin:0 auto; padding:20px clamp(18px,4vw,44px); display:flex; align-items:center; justify-content:space-between; gap:16px; border-bottom:1px solid var(--border); }
+  .brand { display:flex; align-items:center; gap:11px; color:var(--text); text-decoration:none; }
+  .brand-mark { width:38px; height:38px; display:grid; place-items:center; border-radius:12px; background:var(--accent); color:#06201d; font-weight:950; font-size:20px; }
+  .brand strong,.brand small { display:block; }
+  .brand strong { font-size:14px; letter-spacing:.1em; }
+  .brand small { margin-top:3px; color:var(--text-muted); font-size:11px; }
+  .topbar-actions { display:flex; align-items:center; gap:14px; }
+  .connection { display:flex; align-items:center; gap:7px; color:var(--text-muted); font-size:11px; font-weight:700; }
+  .connection i { width:7px; height:7px; border-radius:50%; background:#34d399; }
+  .connection.offline i { background:#fbbf24; }
+  .discover-button { border:0; border-radius:10px; padding:10px 14px; background:var(--accent); color:#06201d; font-size:12px; font-weight:800; cursor:pointer; }
+  .discover-button span { margin-left:8px; }
+  @media(max-width:480px) { .topbar { padding-top:14px; padding-bottom:14px; } .brand small { display:none; } .connection { display:none; } }
 </style>
