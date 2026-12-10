@@ -69,6 +69,7 @@
       author: parsed.author,
       license: parsed.license,
       artworkUrl: parsed.artworkUrl,
+      categories: parsed.categories || [],
     });
     selectedSubscriptionId = subId;
     for (const episode of parsed.episodes) {
@@ -168,6 +169,7 @@
 
   async function quickOpenPodcast(title) {
     searchHistory = [title, ...searchHistory.filter((item) => item !== title)].slice(0, 8);
+    await vaultPut('settings', { key: 'searchHistory', value: searchHistory });
     try {
       const response = await fetch(`/api/search?q=${encodeURIComponent(title)}`);
       if (!response.ok) return;
@@ -181,7 +183,10 @@
 
   async function playEpisode(episode) {
     currentEpisode = episode;
-    if (episode.showTitle) listeningHistory = [episode.showTitle, ...listeningHistory.filter((item) => item !== episode.showTitle)].slice(0, 8);
+    if (episode.showTitle) {
+      listeningHistory = [episode.showTitle, ...listeningHistory.filter((item) => item !== episode.showTitle)].slice(0, 8);
+      await vaultPut('settings', { key: 'listeningHistory', value: listeningHistory });
+    }
     const cached = await vaultGet('audioCache', episode.id);
     if (!cached?.blob && !navigator.onLine && !episode.enclosureUrl?.startsWith('/starter/')) {
       alert('This episode is not saved offline. Connect to the internet and choose Save offline first.');
@@ -226,6 +231,11 @@
     window.addEventListener('keydown', onKeydown);
     (async () => {
       await refreshLibrary();
+      const [savedSearches, savedListening] = await Promise.all([
+        vaultGet('settings', 'searchHistory'), vaultGet('settings', 'listeningHistory'),
+      ]);
+      searchHistory = Array.isArray(savedSearches?.value) ? savedSearches.value : [];
+      listeningHistory = Array.isArray(savedListening?.value) ? savedListening.value : [];
       if (subscriptions.length === 0) await ingestFeedXml(STARTER_FEED_XML, STARTER_FEED_URL);
     })();
     return () => {
