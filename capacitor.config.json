@@ -1,0 +1,6 @@
+{
+  "appId": "com.podwave.app",
+  "appName": "POD-WAVE",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" }
+}
