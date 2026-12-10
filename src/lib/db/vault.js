@@ -63,6 +63,7 @@ function toPlain(store, value) {
       cachedAt: value.cachedAt,
     };
   }
+  if (typeof structuredClone === 'function') return structuredClone(value);
   return JSON.parse(JSON.stringify(value));
 }
 

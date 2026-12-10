@@ -3,7 +3,8 @@ import { cleanText, enforceAiRateLimit, groqChat } from '../src/lib/server/ai.js
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');
  if(req.method!=='POST'){res.setHeader('Allow','POST');return res.status(405).json({error:'Method not allowed'});}
- if(!process.env.GROQ_API_KEY)return res.status(503).json({error:'Add GROQ_API_KEY to Vercel environment variables and redeploy.'});
+ const apiKey=String(req.headers['x-groq-api-key']||'').trim();
+ if(!apiKey||apiKey.length>512)return res.status(401).json({error:'Connect your Groq API key in Settings to use AI recommendations.'});
  let body=req.body;if(typeof body==='string'){try{body=JSON.parse(body);}catch{body=null;}}
  if(!body||typeof body!=='object'||Array.isArray(body))return res.status(400).json({error:'Invalid recommendation request.'});
  const history=Array.isArray(body.listeningHistory)?body.listeningHistory.slice(0,12).map(x=>cleanText(x,100)): [];
@@ -15,7 +16,7 @@ export default async function handler(req,res){
   const raw=await groqChat([
    {role:'system',content:'Recommend only from the supplied real podcast candidate list. Use listening history and interests as weak preference signals. Never invent shows, IDs, availability, or claims. Do not recommend a show already present in listening history if there are alternatives. Return JSON exactly: picks (array of objects with id and reason). Select at most 4, only IDs present in candidates. Explain the match briefly and avoid claiming you know episode contents.'},
    {role:'user',content:JSON.stringify({listeningHistory:history,interests,candidates})},
-  ],{json:true,maxTokens:700,temperature:0.2});
+  ],{apiKey,json:true,maxTokens:700,temperature:0.2});
   const start=raw.indexOf('{'),end=raw.lastIndexOf('}');
   if(start<0||end<start)throw new Error('Invalid recommendation response.');
   const parsed=JSON.parse(raw.slice(start,end+1));

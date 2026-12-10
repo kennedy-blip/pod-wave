@@ -11,6 +11,7 @@
   import LibraryGrid from './lib/components/LibraryGrid.svelte';
   import NowPlaying from './lib/components/NowPlaying.svelte';
   import DiscoverDrawer from './lib/components/DiscoverDrawer.svelte';
+  import SettingsTab from './lib/components/SettingsTab.svelte';
 
   let online = $state(typeof navigator !== 'undefined' ? navigator.onLine : true);
   let activeTab = $state('home');
@@ -247,11 +248,13 @@
 </script>
 
 <div class="app-shell">
-  <HeaderBar {online} onOpenDiscover={() => (activeDrawer = 'discover')} />
+  <HeaderBar {online} onOpenDiscover={() => (activeDrawer = 'discover')} onOpenSettings={() => { activeTab = 'settings'; activeDrawer = null; }} />
 
   <main class="main-content">
     {#if activeTab === 'home'}
       <HomeTab {searchHistory} {listeningHistory} {subscriptions} onSelectPodcast={quickOpenPodcast} />
+    {:else if activeTab === 'settings'}
+      <SettingsTab />
     {:else}
       <LibraryGrid
         {subscriptions}
@@ -290,6 +293,7 @@
   <nav class="bottom-dock" aria-label="Main navigation">
     <button class="nav-item" class:active={activeTab === 'home' && !activeDrawer} onclick={() => { activeTab = 'home'; activeDrawer = null; }}>Home</button>
     <button class="nav-item" class:active={activeTab === 'library' && !activeDrawer} onclick={() => { activeTab = 'library'; activeDrawer = null; }}>Library</button>
+    <button class="nav-item" class:active={activeTab === 'settings' && !activeDrawer} onclick={() => { activeTab = 'settings'; activeDrawer = null; }}>Settings</button>
     <button class="nav-item" class:active={activeDrawer === 'discover'} onclick={() => (activeDrawer = 'discover')}>Discover</button>
   </nav>
 

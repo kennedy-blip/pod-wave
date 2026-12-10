@@ -1,5 +1,5 @@
 <script>
-  let { online = true, onOpenDiscover } = $props();
+  let { online = true, onOpenDiscover, onOpenSettings } = $props();
 </script>
 
 <header class="topbar">
@@ -9,6 +9,7 @@
   </a>
   <div class="topbar-actions">
     <span class="connection" class:offline={!online}><i></i>{online ? 'Online' : 'Offline'}</span>
+    <button class="settings-button" onclick={onOpenSettings} aria-label="Open settings">⚙ Settings</button>
     <button class="discover-button" onclick={onOpenDiscover}>Find podcasts <span>↗</span></button>
   </div>
 </header>
@@ -24,7 +25,8 @@
   .connection { display:flex; align-items:center; gap:7px; color:var(--text-muted); font-size:11px; font-weight:700; }
   .connection i { width:7px; height:7px; border-radius:50%; background:#34d399; }
   .connection.offline i { background:#fbbf24; }
+  .settings-button { border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--surface-strong); color:var(--text); font-size:12px; font-weight:750; cursor:pointer; }
   .discover-button { border:0; border-radius:10px; padding:10px 14px; background:var(--accent); color:#06201d; font-size:12px; font-weight:800; cursor:pointer; }
   .discover-button span { margin-left:8px; }
-  @media(max-width:480px) { .topbar { padding-top:14px; padding-bottom:14px; } .brand small { display:none; } .connection { display:none; } }
+  @media(max-width:480px) { .topbar { padding-top:14px; padding-bottom:14px; } .brand small { display:none; } .connection { display:none; } .topbar-actions { gap:6px; } .settings-button,.discover-button { padding:9px 10px; font-size:10px; } }
 </style>

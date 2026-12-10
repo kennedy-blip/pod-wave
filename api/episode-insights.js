@@ -14,7 +14,8 @@ function segmentList(value) {
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   if(req.method!=='POST'){res.setHeader('Allow','POST');return res.status(405).json({error:'Method not allowed'});}
-  if(!process.env.GROQ_API_KEY)return res.status(503).json({error:'Add GROQ_API_KEY to Vercel environment variables and redeploy.'});
+  const apiKey=String(req.headers['x-groq-api-key']||'').trim();
+  if(!apiKey||apiKey.length>512)return res.status(401).json({error:'Connect your Groq API key in Settings to use AI features.'});
   let body=req.body;if(typeof body==='string'){try{body=JSON.parse(body);}catch{body=null;}}
   if(!body||typeof body!=='object'||Array.isArray(body))return res.status(400).json({error:'A valid JSON request body is required.'});
   const mode=['brief','ask','chapters'].includes(body.mode)?body.mode:'brief';
@@ -42,7 +43,7 @@ export default async function handler(req,res) {
       user=JSON.stringify({episode:title,duration:Number(body.duration)||null,segments});
       maxTokens=1000;
     }
-    const raw=await groqChat([{role:'system',content:system},{role:'user',content:user}],{json:true,maxTokens,temperature:0.15});
+    const raw=await groqChat([{role:'system',content:system},{role:'user',content:user}],{apiKey,json:true,maxTokens,temperature:0.15});
     const parsed=parseJson(raw);
     if(mode==='brief'){
       const result={summary:cleanText(parsed.summary,1400),keyPoints:Array.isArray(parsed.keyPoints)?parsed.keyPoints.slice(0,5).map(x=>cleanText(x,280)).filter(Boolean):[],topics:Array.isArray(parsed.topics)?parsed.topics.slice(0,5).map(x=>cleanText(x,80)).filter(Boolean):[],questions:Array.isArray(parsed.questions)?parsed.questions.slice(0,3).map(x=>cleanText(x,240)).filter(Boolean):[],source:transcript?'groq-transcript':'publisher-show-notes',generatedAt:new Date().toISOString()};
