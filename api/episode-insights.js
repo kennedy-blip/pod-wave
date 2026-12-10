@@ -1,4 +1,41 @@
+import { createHash } from 'node:crypto';
+
 const MAX_NOTES_LENGTH = 10000;
+const RATE_LIMIT_MAX = 5;
+const RATE_LIMIT_WINDOW_SECONDS = 60;
+
+async function checkRateLimit(req) {
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.replace(/\\/+$/, '');
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!redisUrl || !redisToken) {
+    throw new Error('Distributed rate limiting is not configured');
+  }
+
+  const forwarded = req.headers?.['x-forwarded-for'] || req.headers?.['x-real-ip'] || 'unknown';
+  const ip = String(forwarded).split(',')[0].trim().slice(0, 128) || 'unknown';
+  const digest = createHash('sha256').update(ip).digest('hex').slice(0, 24);
+  const key = `podwave:episode-insights:${digest}`;
+  const response = await fetch(`${redisUrl}/pipeline`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${redisToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify([
+      ['INCR', key],
+      ['EXPIRE', key, RATE_LIMIT_WINDOW_SECONDS, 'NX'],
+      ['TTL', key],
+    ]),
+  });
+  const commands = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(commands) || commands[0]?.error) {
+    throw new Error('Distributed rate-limit service unavailable');
+  }
+  const count = Number(commands[0]?.result);
+  const ttl = Number(commands[2]?.result);
+  if (!Number.isFinite(count)) throw new Error('Invalid rate-limit response');
+  return { allowed: count <= RATE_LIMIT_MAX, retryAfter: Number.isFinite(ttl) && ttl > 0 ? ttl : RATE_LIMIT_WINDOW_SECONDS };
+}
 const REQUEST_TIMEOUT_MS = 25000;
 
 function cleanText(value, maxLength) {
@@ -29,6 +66,11 @@ export default async function handler(req, res) {
       error: 'AI insights are not configured yet. Add OPENAI_API_KEY to the Vercel project environment variables, then redeploy.',
     });
   }
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
+    return res.status(503).json({
+      error: 'AI insights are safely paused until distributed rate limiting is configured. Add the Upstash Redis REST URL and token in Vercel.',
+    });
+  }
 
   let body = req.body;
   if (typeof body === 'string') {
@@ -43,6 +85,17 @@ export default async function handler(req, res) {
   const description = cleanText(body.description, MAX_NOTES_LENGTH);
   if (!title || description.length < 40) {
     return res.status(400).json({ error: 'Episode title and meaningful publisher show notes are required.' });
+  }
+
+  try {
+    const limit = await checkRateLimit(req);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfter));
+      return res.status(429).json({ error: 'You have reached the episode brief limit. Please try again shortly.' });
+    }
+  } catch (error) {
+    console.error('[pod-wave rate limit]', error?.message || 'rate-limit check failed');
+    return res.status(503).json({ error: 'AI insights are temporarily unavailable because request protection could not be verified.' });
   }
 
   const controller = new AbortController();
