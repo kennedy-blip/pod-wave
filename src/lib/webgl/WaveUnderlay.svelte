@@ -3,7 +3,7 @@
   import fragSrc from '../../shaders/wave-underlay.frag?raw';
 
   let { playing = false, unplayedCount = 1, theme = 'obsidian' } = $props();
-  let canvas;
+  let canvas = $state();
   let raf = null;
 
   const VERT_SRC = `#version 300 es
