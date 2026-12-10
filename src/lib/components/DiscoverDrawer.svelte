@@ -16,6 +16,8 @@
   let country = $state('');
   let searchResults = $state([]);
   let searching = $state(false);
+  let subscribingFeedUrl = $state('');
+  let subscribeMessage = $state('');
   let searchErr = $state('');
   let opmlText = $state('');
   let bundleInput = $state('');
@@ -35,6 +37,20 @@
     { code: 'BR', label: 'Brazil (S. America)' },
     { code: 'AU', label: 'Australia (Oceania)' },
   ];
+
+  async function subscribeFeed(feedUrl) {
+    if (!feedUrl || subscribingFeedUrl) return;
+    subscribingFeedUrl = feedUrl;
+    subscribeMessage = '';
+    try {
+      const added = await onAddFeedUrl?.(feedUrl);
+      subscribeMessage = added === false ? 'Could not subscribe. Check the feed URL and try again.' : 'Subscribed successfully. Open Library and select the show to view its episodes.';
+    } catch (error) {
+      subscribeMessage = `Subscription failed: ${error.message}`;
+    } finally {
+      subscribingFeedUrl = '';
+    }
+  }
 
   async function runSearch() {
     const q = searchQ.trim();
@@ -91,10 +107,13 @@
                   <strong>{item.title}</strong>
                   <span>{item.author}</span>
                 </div>
-                <button class="btn btn-accent" onclick={() => onAddFeedUrl?.(item.feedUrl)}>Subscribe</button>
+                <button class="btn btn-accent" onclick={() => subscribeFeed(item.feedUrl)} disabled={!!subscribingFeedUrl}>{subscribingFeedUrl === item.feedUrl ? 'Subscribing…' : 'Subscribe'}</button>
               </div>
             {/each}
           </div>
+        {/if}
+        {#if subscribeMessage}
+          <span class="badge" role="status">{subscribeMessage}</span>
         {/if}
       </div>
 
@@ -102,7 +121,7 @@
         <h4>Subscribe by RSS / Atom URL</h4>
         <div class="row">
           <input bind:value={url} type="url" placeholder="https://example.com/feed.xml" />
-          <button class="btn btn-accent" onclick={() => { if (url.trim()) { onAddFeedUrl?.(url.trim()); url = ''; } }}>Subscribe</button>
+          <button class="btn btn-accent" onclick={() => { if (url.trim()) { subscribeFeed(url.trim()); url = ''; } }} disabled={!!subscribingFeedUrl}>{subscribingFeedUrl ? 'Subscribing…' : 'Subscribe'}</button>
         </div>
       </div>
 
