@@ -30,7 +30,7 @@
       const response = await fetch(`/api/search?${params}`);
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.toLowerCase().includes('application/json')) {
-        const preview = (await response.text()).slice(0, 120).replace(/\\s+/g, ' ');
+        const preview = (await response.text()).slice(0, 120).replace(/\s+/g, ' ');
         throw new Error(`Search API returned a non-JSON response (HTTP ${response.status}). Check the deployment's /api/search route.${preview ? ` Response: ${preview}` : ''}`);
       }
       const data = await response.json();
