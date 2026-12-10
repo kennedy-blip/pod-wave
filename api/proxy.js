@@ -1,11 +1,12 @@
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_FEED_BYTES = 20 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 512 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
-const TIMEOUT_MS = 25000;
+const TIMEOUT_MS = 120000;
 
 function isPrivateHost(hostname) {
-  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const host = String(hostname || '').toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  const ipv4 = /^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/.exec(host);
   if (ipv4) {
     const octets = ipv4.slice(1).map(Number);
     if (octets.some((part) => part > 255)) return true;
@@ -42,15 +43,28 @@ function validateTarget(value) {
   return target;
 }
 
-async function fetchFeed(initialUrl) {
+function copyHeader(upstream, res, name, outputName = name) {
+  const value = upstream.headers.get(name);
+  if (value) res.setHeader(outputName, value);
+}
+
+async function fetchUpstream(initialUrl, req, signal) {
   let target = validateTarget(initialUrl);
+  const forwarded = {};
+  for (const name of ['range', 'if-range', 'if-none-match', 'if-modified-since']) {
+    const value = req.headers?.[name];
+    if (typeof value === 'string') forwarded[name] = value;
+  }
+
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
     const upstream = await fetch(target, {
       redirect: 'manual',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; POD-WAVE/1.0)',
         Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, audio/*, */*',
+        'Accept-Encoding': 'identity',
+        ...forwarded,
       },
     });
 
@@ -61,62 +75,110 @@ async function fetchFeed(initialUrl) {
       target = validateTarget(new URL(location, target).toString());
       continue;
     }
-    if (!upstream.ok) {
-      const error = new Error(`Feed provider returned HTTP ${upstream.status}`);
-      error.statusCode = 502;
-      throw error;
-    }
+    return { upstream, target };
+  }
+  throw new Error('Unable to fetch feed');
+}
 
-    const declaredLength = Number(upstream.headers.get('content-length') || 0);
-    if (declaredLength > MAX_BYTES) {
-      const error = new Error('Feed response exceeds the 20 MB limit');
-      error.statusCode = 413;
-      throw error;
-    }
+function isMediaResponse(target, contentType) {
+  return /^audio\\//i.test(contentType) ||
+    /^video\\//i.test(contentType) ||
+    /\\.(mp3|m4a|m4b|aac|ogg|opus|wav|flac|mp4|m4v|webm)(?:$|[?#])/i.test(target.href);
+}
 
-    const chunks = [];
-    let total = 0;
-    if (upstream.body) {
-      for await (const chunk of upstream.body) {
-        const part = Buffer.from(chunk);
-        total += part.length;
-        if (total > MAX_BYTES) {
-          await upstream.body.cancel().catch(() => {});
-          const error = new Error('Feed response exceeds the 20 MB limit');
+async function streamResponse(upstream, res, maxBytes) {
+  const declaredLength = Number(upstream.headers.get('content-length') || 0);
+  if (declaredLength > maxBytes) {
+    await upstream.body?.cancel().catch(() => {});
+    const error = new Error(`Response exceeds the ${Math.floor(maxBytes / 1024 / 1024)} MB limit`);
+    error.statusCode = 413;
+    throw error;
+  }
+
+  if (!upstream.body) return res.end();
+  const reader = upstream.body.getReader();
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        if (!res.headersSent) {
+          const error = new Error(`Response exceeds the ${Math.floor(maxBytes / 1024 / 1024)} MB limit`);
           error.statusCode = 413;
           throw error;
         }
-        chunks.push(part);
+        res.destroy(new Error('Upstream response exceeded proxy limit'));
+        return;
+      }
+      if (!res.write(Buffer.from(value))) {
+        await new Promise((resolve) => res.once('drain', resolve));
       }
     }
-    return {
-      body: Buffer.concat(chunks),
-      contentType: upstream.headers.get('content-type') || 'application/octet-stream',
-    };
+    res.end();
+  } finally {
+    reader.releaseLock();
   }
-  throw new Error('Unable to fetch feed');
 }
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, If-Range');
+  res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Length, Content-Range, Content-Type, ETag, Last-Modified');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(new Error('Upstream request timed out')), TIMEOUT_MS);
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort(new Error('Client disconnected'));
+  });
 
   try {
     const rawUrl = getRequestUrl(req);
     if (!rawUrl) return res.status(400).json({ error: 'Missing url parameter' });
-    const result = await fetchFeed(rawUrl);
-    res.setHeader('Content-Type', result.contentType);
-    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
-    res.setHeader('X-Podwave-Proxy', 'feed-proxy');
-    return res.status(200).send(result.body);
+
+    const { upstream, target } = await fetchUpstream(rawUrl, req, controller.signal);
+    if (!upstream.ok && upstream.status !== 206 && upstream.status !== 304) {
+      await upstream.body?.cancel().catch(() => {});
+      const error = new Error(`Feed provider returned HTTP ${upstream.status}`);
+      error.statusCode = 502;
+      throw error;
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+    const media = isMediaResponse(target, contentType);
+    const status = upstream.status;
+    res.statusCode = status;
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', media ? 'public, max-age=3600' : 'public, max-age=300, stale-while-revalidate=600');
+    res.setHeader('X-Podwave-Proxy', media ? 'range-streaming-media-proxy' : 'feed-proxy');
+    for (const name of ['accept-ranges', 'content-length', 'content-range', 'etag', 'last-modified']) {
+      copyHeader(upstream, res, name);
+    }
+
+    if (status === 304 || req.method === 'HEAD') {
+      await upstream.body?.cancel().catch(() => {});
+      return res.end();
+    }
+
+    return await streamResponse(upstream, res, media ? MAX_MEDIA_BYTES : MAX_FEED_BYTES);
   } catch (error) {
+    if (res.headersSent || res.destroyed) {
+      if (!res.destroyed) res.destroy(error);
+      return;
+    }
     const status = Number.isInteger(error?.statusCode) ? error.statusCode : 502;
     console.error('[pod-wave proxy]', error?.stack || error?.message || error);
     return res.status(status).json({
-      error: error?.name === 'TimeoutError' ? 'Feed provider timed out' : (error?.message || 'Feed fetch failed'),
+      error: error?.name === 'TimeoutError' || controller.signal.aborted
+        ? 'Feed provider timed out or the request was cancelled'
+        : (error?.message || 'Feed fetch failed'),
     });
+  } finally {
+    clearTimeout(timeout);
   }
 }
