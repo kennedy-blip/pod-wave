@@ -13,11 +13,28 @@
 
   let url = $state('');
   let searchQ = $state('');
+  let country = $state('');
   let searchResults = $state([]);
   let searching = $state(false);
   let searchErr = $state('');
   let opmlText = $state('');
   let bundleInput = $state('');
+
+  const COUNTRIES = [
+    { code: '', label: 'Worldwide' },
+    { code: 'KE', label: 'Kenya (Africa)' },
+    { code: 'NG', label: 'Nigeria (Africa)' },
+    { code: 'ZA', label: 'South Africa (Africa)' },
+    { code: 'US', label: 'United States (N. America)' },
+    { code: 'CA', label: 'Canada (N. America)' },
+    { code: 'GB', label: 'United Kingdom (Europe)' },
+    { code: 'DE', label: 'Germany (Europe)' },
+    { code: 'FR', label: 'France (Europe)' },
+    { code: 'IN', label: 'India (Asia)' },
+    { code: 'JP', label: 'Japan (Asia)' },
+    { code: 'BR', label: 'Brazil (S. America)' },
+    { code: 'AU', label: 'Australia (Oceania)' },
+  ];
 
   async function runSearch() {
     const q = searchQ.trim();
@@ -25,7 +42,9 @@
     searching = true;
     searchErr = '';
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      const params = new URLSearchParams({ q });
+      if (country) params.set('country', country);
+      const res = await fetch(`/api/search?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       searchResults = data.results || [];
@@ -51,7 +70,12 @@
       <div class="section">
         <h4>Search Public RSS Directory</h4>
         <div class="row">
-          <input bind:value={searchQ} type="search" placeholder="Search any podcast (e.g. Science, Tech, News)..." onkeydown={(e) => e.key === 'Enter' && runSearch()} />
+          <select bind:value={country} aria-label="Filter by country or region">
+            {#each COUNTRIES as c}
+              <option value={c.code}>{c.label}</option>
+            {/each}
+          </select>
+          <input bind:value={searchQ} type="search" placeholder="Search any podcast..." onkeydown={(e) => e.key === 'Enter' && runSearch()} />
           <button class="btn btn-accent" onclick={runSearch} disabled={searching}>
             {searching ? 'Searching…' : 'Search'}
           </button>
@@ -152,6 +176,7 @@
     gap: 8px;
   }
   input,
+  select,
   textarea {
     flex: 1;
     background: rgba(0, 0, 0, 0.25);

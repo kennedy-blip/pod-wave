@@ -1,13 +1,10 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "installCommand": "npm install",
   "rewrites": [
     { "source": "/api/proxy", "destination": "/api/podwave.py" },
+    { "source": "/api/search", "destination": "/api/podwave.py" },
     { "source": "/api/share", "destination": "/api/podwave.py" },
-    { "source": "/api/parity", "destination": "/api/podwave.py" }
+    { "source": "/api/parity", "destination": "/api/podwave.py" },
+    { "source": "/api/download/(.*)", "destination": "/api/podwave.py" }
   ],
   "headers": [
     {
