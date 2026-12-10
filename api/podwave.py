@@ -95,6 +95,30 @@ class handler(BaseHTTPRequestHandler):
             self.wfile.write(apk)
             return
 
+        if path == "/api/trends":
+            country = (qs.get("country") or ["us"])[0].strip().lower()
+            if len(country) != 2 or not country.isalpha():
+                country = "us"
+            try:
+                api_url = f"https://itunes.apple.com/{country}/rss/toppodcasts/limit=12/json"
+                req = urllib.request.Request(api_url, headers={"User-Agent": "POD-WAVE-Trends/1.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    raw = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
+                entries = raw.get("feed", {}).get("entry", [])
+                results = []
+                for e in entries:
+                    title = (e.get("im:name") or {}).get("label") or ""
+                    author = (e.get("im:artist") or {}).get("label") or ""
+                    imgs = e.get("im:image") or []
+                    art = imgs[-1].get("label") if imgs else None
+                    cat = ((e.get("category") or {}).get("attributes") or {}).get("label") or ""
+                    if title:
+                        results.append({"title": title, "author": author, "artworkUrl": art, "genre": cat})
+                self._send_json(200, {"results": results, "country": country.upper()})
+            except Exception as exc:
+                self._send_json(502, {"error": f"trends failed: {exc}"})
+            return
+
         if path == "/api/search":
             q = (qs.get("q") or [""])[0].strip()
             country = (qs.get("country") or [""])[0].strip().upper()

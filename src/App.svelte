@@ -10,6 +10,7 @@
   import { createPlayer } from './lib/audio/player.js';
   import WaveUnderlay from './lib/webgl/WaveUnderlay.svelte';
   import HeaderBar from './lib/components/HeaderBar.svelte';
+  import HomeTab from './lib/components/HomeTab.svelte';
   import LibraryGrid from './lib/components/LibraryGrid.svelte';
   import NowPlaying from './lib/components/NowPlaying.svelte';
   import DiscoverDrawer from './lib/components/DiscoverDrawer.svelte';
@@ -27,8 +28,11 @@
   let rbacTier = $state('Pro');
   let viewMode = $state('desktop');
   let online = $state(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  let activeTab = $state('home'); // 'home' | 'library'
   let activeDrawer = $state(null); // 'discover' | 'studio' | 'admin' | 'download' | 'gatekeeper'
   let filter = $state('all');
+  let searchHistory = $state([]);
+  let listeningHistory = $state([]);
 
   let subscriptions = $state([]);
   let episodes = $state([]);
@@ -169,8 +173,27 @@
     }
   }
 
+  async function quickOpenPodcast(title) {
+    searchHistory = [title, ...searchHistory.filter((x) => x !== title)].slice(0, 8);
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(title)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const first = (data.results || [])[0];
+      if (first?.feedUrl) {
+        await addFeedUrl(first.feedUrl);
+        activeTab = 'library';
+      }
+    } catch {
+      // Offline
+    }
+  }
+
   async function playEpisode(ep) {
     currentEpisode = ep;
+    if (ep.showTitle) {
+      listeningHistory = [ep.showTitle, ...listeningHistory.filter((x) => x !== ep.showTitle)].slice(0, 8);
+    }
     const startSec = ep.positionReg?.value || 0;
     const cachedRec = await vaultGet('audioCache', ep.id);
     const src = cachedRec?.blob
@@ -306,19 +329,27 @@
       onOpenAdmin={() => (activeDrawer = 'admin')}
     />
 
-    <LibraryGrid
-      {subscriptions}
-      {episodes}
-      {filter}
-      onSetFilter={(f) => (filter = f)}
-      onPlayLatest={playLatest}
-      onPlayEpisode={playEpisode}
-      onDownloadEpisode={downloadEpisode}
-      onUnsubscribe={async (id) => {
-        await vaultDelete('subscriptions', id);
-        subscriptions = await vaultGetAll('subscriptions');
-      }}
-    />
+    {#if activeTab === 'home'}
+      <HomeTab
+        {searchHistory}
+        {listeningHistory}
+        onSelectPodcast={quickOpenPodcast}
+      />
+    {:else}
+      <LibraryGrid
+        {subscriptions}
+        {episodes}
+        {filter}
+        onSetFilter={(f) => (filter = f)}
+        onPlayLatest={playLatest}
+        onPlayEpisode={playEpisode}
+        onDownloadEpisode={downloadEpisode}
+        onUnsubscribe={async (id) => {
+          await vaultDelete('subscriptions', id);
+          subscriptions = await vaultGetAll('subscriptions');
+        }}
+      />
+    {/if}
   </div>
 
   <NowPlaying
@@ -344,7 +375,8 @@
   />
 
   <nav class="bottom-dock glass-panel gooey-dock">
-    <button class="btn" onclick={() => (activeDrawer = null)}>Library</button>
+    <button class="btn" onclick={() => { activeTab = 'home'; activeDrawer = null; }}>Home</button>
+    <button class="btn" onclick={() => { activeTab = 'library'; activeDrawer = null; }}>Library</button>
     <button class="btn" onclick={() => (activeDrawer = 'discover')}>Discover</button>
     <button class="btn" onclick={() => (activeDrawer = 'studio')}>Studio</button>
   </nav>
