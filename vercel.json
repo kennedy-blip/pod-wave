@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/proxy", "destination": "/api/podwave.py" },
+    { "source": "/api/proxy", "destination": "/api/proxy.js" },
     { "source": "/api/search", "destination": "/api/podwave.py" },
     { "source": "/api/trends", "destination": "/api/podwave.py" },
     { "source": "/api/share", "destination": "/api/podwave.py" },
