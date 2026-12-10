@@ -10,7 +10,8 @@
       const [subscriptions,episodes,settings,studio]=await Promise.all([
         vaultGetAll('subscriptions'),vaultGetAll('episodes'),vaultGetAll('settings'),vaultGetAll('studio'),
       ]);
-      const backup={format:'pod-wave-library',version:1,exportedAt:new Date().toISOString(),subscriptions,episodes,settings,studio};
+      const safeSettings=settings.filter(item=>!['groqApiKeyCipher','groqApiCryptoKey'].includes(item.key));
+      const backup={format:'pod-wave-library',version:1,exportedAt:new Date().toISOString(),subscriptions,episodes,settings:safeSettings,studio};
       const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
       const url=URL.createObjectURL(blob),anchor=document.createElement('a');
       anchor.href=url;anchor.download='pod-wave-listening-backup.json';anchor.click();
@@ -34,7 +35,7 @@
       }
       for(const item of data.subscriptions){if(typeof item?.id!=='string'||!item.id)continue;await vaultPut('subscriptions',item);}
       for(const item of data.episodes){if(typeof item?.id!=='string'||!item.id)continue;await vaultPut('episodes',item);}
-      for(const item of data.settings){if(typeof item?.key!=='string'||!item.key)continue;await vaultPut('settings',item);}
+      for(const item of data.settings){if(typeof item?.key!=='string'||!item.key||['groqApiKeyCipher','groqApiCryptoKey'].includes(item.key))continue;await vaultPut('settings',item);}
       for(const item of data.studio){if(typeof item?.id!=='string'||!item.id)continue;await vaultPut('studio',item);}
       status='Backup imported. Reload POD-WAVE to refresh your library. Existing records with matching IDs were updated.';
     }catch(error){status=error.message||'Could not import this backup.';}
