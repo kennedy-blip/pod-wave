@@ -132,15 +132,18 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   const controller = new AbortController();
+  let stage = 'read_request';
   const timeout = setTimeout(() => controller.abort(new Error('Upstream request timed out')), TIMEOUT_MS);
   res.on('close', () => {
     if (!res.writableEnded) controller.abort(new Error('Client disconnected'));
   });
 
   try {
+    stage = 'read_request';
     const rawUrl = getRequestUrl(req);
     if (!rawUrl) return res.status(400).json({ error: 'Missing url parameter' });
 
+    stage = 'fetch_upstream';
     const { upstream, target } = await fetchUpstream(rawUrl, req, controller.signal);
     if (!upstream.ok && upstream.status !== 206 && upstream.status !== 304) {
       await upstream.body?.cancel().catch(() => {});
@@ -149,6 +152,7 @@ export default async function handler(req, res) {
       throw error;
     }
 
+    stage = 'prepare_response';
     const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
     const media = isMediaResponse(target, contentType);
     const status = upstream.status;
@@ -165,6 +169,7 @@ export default async function handler(req, res) {
       return res.end();
     }
 
+    stage = 'stream_response';
     return await streamResponse(upstream, res, media ? MAX_MEDIA_BYTES : MAX_FEED_BYTES);
   } catch (error) {
     if (res.headersSent || res.destroyed) {
@@ -172,11 +177,13 @@ export default async function handler(req, res) {
       return;
     }
     const status = Number.isInteger(error?.statusCode) ? error.statusCode : 502;
-    console.error('[pod-wave proxy]', error?.stack || error?.message || error);
+    console.error('[pod-wave proxy]', JSON.stringify({ stage, name: error?.name, message: error?.message, stack: error?.stack }));
     return res.status(status).json({
       error: error?.name === 'TimeoutError' || controller.signal.aborted
         ? 'Feed provider timed out or the request was cancelled'
         : (error?.message || 'Feed fetch failed'),
+      stage,
+      name: error?.name || 'Error',
     });
   } finally {
     clearTimeout(timeout);
