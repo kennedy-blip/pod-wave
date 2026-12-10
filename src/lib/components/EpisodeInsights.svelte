@@ -6,7 +6,7 @@
 
   async function generate() {
     if (loading || !episode) return;
-    const description = String(episode.description || '').replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+    const description = String(episode.description || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
     if (description.length < 40) {
       error = 'This feed does not include enough show notes to create a reliable brief yet.';
       return;
