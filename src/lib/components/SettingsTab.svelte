@@ -35,6 +35,8 @@
     finally{busy=false;}
   }
 
+  function replaceKey(){apiKey='';connected=false;status='Enter and test the replacement key. Your current key remains saved unless the new key succeeds.';statusKind='info';}
+
   async function checkConnection(){
     busy=true;status='Testing saved connection…';statusKind='info';
     try{
@@ -62,7 +64,7 @@
       <div class="connected-panel">
         <strong>Groq account connected</strong>
         <p>Your key is encrypted in this browser. It is not included in library backups and is not stored by the POD-WAVE server.</p>
-        <div class="button-row"><button class="primary-button" onclick={checkConnection} disabled={busy}>{busy?'Checking…':'Test connection'}</button><button class="danger-button" onclick={disconnect} disabled={busy}>Remove key</button></div>
+        <div class="button-row"><button class="primary-button" onclick={checkConnection} disabled={busy}>{busy?'Checking…':'Test connection'}</button><button class="reveal-button" onclick={replaceKey} disabled={busy}>Replace key</button><button class="danger-button" onclick={disconnect} disabled={busy}>Remove key</button></div>
       </div>
     {:else}
       <label for="groq-key">Groq API key</label>
