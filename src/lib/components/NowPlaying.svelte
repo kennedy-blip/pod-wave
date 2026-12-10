@@ -12,6 +12,7 @@
     onTogglePlay,
     onSeek,
     onSkip,
+    onSeek,
     onSetRate,
     onStartSleep,
     onExtendSleep,
@@ -64,7 +65,7 @@
             {#each [15,30,45,60] as minutes}<button class="timer-action" onclick={() => onStartSleep?.(minutes)}>{minutes} min</button>{/each}
           {/if}
         </div>
-        <EpisodeInsights episode={episode} />
+        <EpisodeInsights episode={episode} onSeek={onSeek} />
       </div>
     {/if}
   </section>
