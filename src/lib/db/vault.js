@@ -76,9 +76,10 @@ export async function vaultPut(store, value) {
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
-    const req = tx.objectStore(store).put(plain);
-    req.onsuccess = () => resolve(plain);
-    req.onerror = () => reject(req.error);
+    tx.objectStore(store).put(plain);
+    tx.oncomplete = () => resolve(plain);
+    tx.onerror = () => reject(tx.error || new Error('Storage transaction failed'));
+    tx.onabort = () => reject(tx.error || new Error('Storage transaction was aborted'));
   });
 }
 
