@@ -54,17 +54,30 @@ export async function vaultGetAll(store) {
   });
 }
 
+function toPlain(store, value) {
+  if (store === 'audioCache') {
+    return {
+      episodeId: value.episodeId,
+      blob: value.blob,
+      size: value.size,
+      cachedAt: value.cachedAt,
+    };
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
 export async function vaultPut(store, value) {
+  const plain = toPlain(store, value);
   const db = await openVault();
   if (!db) {
     const keyField = store === 'audioCache' ? 'episodeId' : store === 'settings' ? 'key' : 'id';
-    memoryFallback.get(store)?.set(value[keyField], value);
-    return value;
+    memoryFallback.get(store)?.set(plain[keyField], plain);
+    return plain;
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
-    const req = tx.objectStore(store).put(value);
-    req.onsuccess = () => resolve(value);
+    const req = tx.objectStore(store).put(plain);
+    req.onsuccess = () => resolve(plain);
     req.onerror = () => reject(req.error);
   });
 }

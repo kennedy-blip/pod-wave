@@ -80,14 +80,17 @@ class handler(BaseHTTPRequestHandler):
 
         if path == "/api/search":
             q = (qs.get("q") or [""])[0].strip()
+            country = (qs.get("country") or [""])[0].strip().upper()
             if not q:
                 self._send_json(400, {"error": "q parameter required"})
                 return
             try:
                 api_url = (
-                    "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=12&term="
+                    "https://itunes.apple.com/search?media=podcast&entity=podcast&limit=15&term="
                     + urllib.parse.quote(q)
                 )
+                if len(country) == 2 and country.isalpha():
+                    api_url += "&country=" + country
                 req = urllib.request.Request(api_url, headers={"User-Agent": "POD-WAVE-Search/1.0"})
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     raw = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
