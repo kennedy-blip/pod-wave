@@ -4,11 +4,13 @@
     episodes = [],
     filter = 'all',
     selectedSubscriptionId = null,
+    downloadStates = {},
     onSelectSubscription,
     onSetFilter,
     onPlayLatest,
     onPlayEpisode,
     onDownloadEpisode,
+    onRemoveOfflineEpisode,
     onUnsubscribe,
   } = $props();
 
@@ -22,174 +24,164 @@
     })
   );
 
+  const selectedShow = $derived(subscriptions.find((sub) => sub.id === selectedSubscriptionId));
+  const downloadedCount = $derived(episodes.filter((ep) => ep.cached).length);
+
   function fmtDur(sec) {
-    if (!sec) return '0:00';
+    if (!sec) return 'Episode';
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
-    return `${m}:${String(s).padStart(2, '0')}`;
+    return `${m} min ${String(s).padStart(2, '0')} sec`;
   }
 </script>
 
-<section class="lib-wrap">
-  <div class="hero-row">
-    <button class="btn btn-accent play-pill hero-play" onclick={onPlayLatest}>
-      ▶ PLAY LATEST
-    </button>
-    <div class="filter-pills">
-      {#each ['all', 'unplayed', 'in-progress', 'downloaded'] as f}
-        <button class="btn" class:active-f={filter === f} onclick={() => onSetFilter?.(f)}>
-          {f}
-        </button>
+<section class="library-page">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">YOUR LISTENING SPACE</p>
+      <h1>Library</h1>
+      <p class="subheading">{subscriptions.length} shows <span>·</span> {episodes.length} episodes <span>·</span> {downloadedCount} saved offline</p>
+    </div>
+    <button class="primary-action" onclick={onPlayLatest} disabled={episodes.length === 0}>▶ Play latest</button>
+  </header>
+
+  <section class="shows-section">
+    <div class="section-heading">
+      <h2>Your shows</h2>
+      {#if selectedSubscriptionId}
+        <button class="text-action" onclick={() => onSelectSubscription?.(null)}>Show all</button>
+      {/if}
+    </div>
+    {#if subscriptions.length === 0}
+      <div class="empty-card">
+        <strong>Your library is waiting.</strong>
+        <p>Find a podcast in Discover and subscribe to add it here.</p>
+      </div>
+    {:else}
+      <div class="show-list">
+        {#each subscriptions as sub}
+          <article class="show-card" class:active={selectedSubscriptionId === sub.id}>
+            <button class="show-open" onclick={() => onSelectSubscription?.(selectedSubscriptionId === sub.id ? null : sub.id)} aria-pressed={selectedSubscriptionId === sub.id}>
+              <span class="cover-placeholder">{(sub.title || 'P').slice(0, 1).toUpperCase()}</span>
+              <span class="show-copy">
+                <strong>{sub.title}</strong>
+                <small>{sub.author || 'Podcast'} · {episodes.filter((ep) => ep.subId === sub.id).length} episodes</small>
+              </span>
+              <span class="show-chevron">›</span>
+            </button>
+            <button class="remove-show" aria-label={`Unsubscribe from ${sub.title}`} onclick={() => onUnsubscribe?.(sub.id)}>×</button>
+          </article>
+        {/each}
+      </div>
+    {/if}
+  </section>
+
+  <section class="episodes-section">
+    <div class="section-heading">
+      <div>
+        <h2>{selectedShow ? selectedShow.title : 'Episodes'}</h2>
+        <p>{selectedShow ? 'Latest episodes from this show' : 'Pick up where you left off'}</p>
+      </div>
+      <span class="episode-count">{filteredEpisodes.length}</span>
+    </div>
+
+    <div class="filter-row" aria-label="Filter episodes">
+      {#each [{id:'all',label:'All'},{id:'unplayed',label:'Unplayed'},{id:'in-progress',label:'In progress'},{id:'downloaded',label:'Downloaded'}] as item}
+        <button class="filter-chip" class:chosen={filter === item.id} onclick={() => onSetFilter?.(item.id)}>{item.label}</button>
       {/each}
     </div>
-  </div>
 
-  <div class="sub-strip">
-    {#each subscriptions as sub}
-      <div class="sub-card glass-panel squish-card" class:selected={selectedSubscriptionId === sub.id}>
-        <button class="sub-select" onclick={() => onSelectSubscription?.(selectedSubscriptionId === sub.id ? null : sub.id)} aria-pressed={selectedSubscriptionId === sub.id}>
-          <span class="sub-top">
-            <strong>{sub.title}</strong>
-            <span class="badge" class:badge-open={sub.license === 'open'}>
-              {sub.license === 'open' ? 'OPEN LICENSE' : 'UNKNOWN — personal use'}
-            </span>
-          </span>
-          <span class="sub-meta">
-            <span>{sub.author || 'RSS Feed'}</span>
-            <span>{episodes.filter((ep) => ep.subId === sub.id).length} episodes · {selectedSubscriptionId === sub.id ? 'Selected' : 'View episodes'}</span>
-          </span>
-        </button>
-        <button class="btn-link" onclick={() => onUnsubscribe?.(sub.id)}>Unsubscribe</button>
+    {#if filteredEpisodes.length === 0}
+      <div class="empty-card">
+        <strong>{selectedShow ? 'No episodes available yet' : filter === 'downloaded' ? 'Nothing saved offline yet' : 'No episodes to show'}</strong>
+        <p>{selectedShow ? 'This feed did not provide any episodes. Try refreshing it later.' : filter === 'downloaded' ? 'Use Save offline on an episode to listen without an internet connection.' : 'Subscribe to a show in Discover to start building your library.'}</p>
       </div>
-    {/each}
-  </div>
-
-  <div class="ep-list">
-    {#if selectedSubscriptionId && filteredEpisodes.length === 0}
-      <div class="empty-state glass-panel">No episodes were found in this feed. Try refreshing the subscription or checking its RSS feed.</div>
-    {:else if filteredEpisodes.length === 0}
-      <div class="empty-state glass-panel">No episodes yet. Subscribe to a podcast or choose another feed.</div>
+    {:else}
+      <div class="episode-list">
+        {#each filteredEpisodes as ep}
+          {@const state = downloadStates[ep.id] || {}}
+          <article class="episode-card">
+            <button class="episode-main" onclick={() => onPlayEpisode?.(ep)} aria-label={`Play ${ep.title}`}>
+              <span class="episode-play">▶</span>
+              <span class="episode-copy">
+                <strong>{ep.title}</strong>
+                <small>{ep.showTitle || 'Podcast'} <span>·</span> {fmtDur(ep.durationSec)}</small>
+              </span>
+            </button>
+            <div class="episode-tools">
+              {#if ep.cached}
+                <span class="saved-label">✓ Offline</span>
+                <button class="quiet-action" onclick={() => onRemoveOfflineEpisode?.(ep)}>Remove</button>
+              {:else if state.status === 'downloading'}
+                <span class="download-progress" aria-live="polite">{state.progress ? `${state.progress}%` : 'Saving…'}</span>
+              {:else}
+                <button class="save-action" onclick={() => onDownloadEpisode?.(ep)} disabled={!ep.enclosureUrl}>↓ Save offline</button>
+              {/if}
+            </div>
+            {#if state.status === 'downloading'}
+              <div class="progress-track"><span style={`width: ${state.progress || 2}%`}></span></div>
+              <p class="download-note" aria-live="polite">{state.message}</p>
+            {:else if state.status === 'error'}
+              <p class="download-error" role="alert">{state.message} <button onclick={() => onDownloadEpisode?.(ep)}>Try again</button></p>
+            {:else if state.status === 'complete'}
+              <p class="download-note" aria-live="polite">{state.message}</p>
+            {/if}
+          </article>
+        {/each}
+      </div>
     {/if}
-    {#each filteredEpisodes as ep}
-      <div class="ep-row glass-panel squish-card">
-        <div class="ep-info">
-          <div class="ep-title">{ep.title}</div>
-          <div class="ep-sub">
-            <span>{ep.showTitle}</span>
-            <span>· {fmtDur(ep.durationSec)}</span>
-            {#if ep.cached}
-              <span class="badge badge-open">cached for offline listening</span>
-            {/if}
-            {#if ep.silenceRegions?.length}
-              <span class="badge">{ep.silenceRegions.length} silence spans</span>
-            {/if}
-          </div>
-        </div>
-        <div class="ep-actions">
-          {#if !ep.cached}
-            <button class="btn" onclick={() => onDownloadEpisode?.(ep)}>Download</button>
-          {/if}
-          <button class="btn btn-accent play-pill" onclick={() => onPlayEpisode?.(ep)}>
-            ▶ Play
-          </button>
-        </div>
-      </div>
-    {/each}
-  </div>
+  </section>
 </section>
 
 <style>
-  .lib-wrap {
-    padding: 8px 14px 120px;
-    overflow-y: auto;
-    height: calc(100vh - 130px);
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .hero-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .hero-play {
-    padding: 12px 24px;
-    font-size: 15px;
-    box-shadow: 0 8px 28px rgba(94, 234, 212, 0.25);
-  }
-  .filter-pills {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .active-f {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  .sub-strip {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 10px;
-  }
-  .sub-card {
-    padding: 12px;
-    border-radius: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .sub-top,
-  .sub-meta {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-  }
-  .sub-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .sub-select { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 0; text-align: left; color: inherit; background: transparent; border: 0; cursor: pointer; }
-  .sub-select .sub-top, .sub-select .sub-meta { width: 100%; }
-  .empty-state { padding: 18px; border-radius: 14px; color: var(--text-muted); font-size: 13px; }
-  .btn-link {
-    background: none;
-    border: none;
-    color: var(--text-muted);
-    cursor: pointer;
-    font-size: 11px;
-    text-decoration: underline;
-  }
-  .ep-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .ep-row {
-    padding: 12px 14px;
-    border-radius: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .ep-title {
-    font-weight: 600;
-    font-size: 14px;
-    margin-bottom: 4px;
-  }
-  .ep-sub {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    color: var(--text-muted);
-    flex-wrap: wrap;
-  }
-  .ep-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
+  .library-page { width:min(1080px,100%); margin:0 auto; padding:30px clamp(18px,4vw,44px) 150px; display:flex; flex-direction:column; gap:34px; color:var(--text); }
+  .page-heading,.section-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .eyebrow { margin:0 0 8px; color:var(--accent); font-size:10px; font-weight:800; letter-spacing:.18em; }
+  h1 { margin:0; font-size:clamp(30px,5vw,44px); letter-spacing:-.045em; }
+  h2 { margin:0; font-size:18px; letter-spacing:-.02em; }
+  .subheading,.section-heading p { margin:7px 0 0; color:var(--text-muted); font-size:13px; }
+  .subheading span { padding:0 4px; color:var(--accent); }
+  .primary-action { border:0; border-radius:12px; padding:12px 17px; background:var(--accent); color:#06201d; font-weight:800; cursor:pointer; }
+  .primary-action:disabled { opacity:.45; cursor:not-allowed; }
+  .shows-section,.episodes-section { display:flex; flex-direction:column; gap:14px; }
+  .show-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; }
+  .show-card,.episode-card,.empty-card { position:relative; background:var(--surface); border:1px solid var(--border); border-radius:16px; }
+  .show-card { display:flex; align-items:center; padding:8px 42px 8px 8px; min-width:0; }
+  .show-card.active { border-color:var(--accent); background:var(--surface-strong); }
+  .show-open { width:100%; display:flex; align-items:center; gap:12px; text-align:left; border:0; padding:0; color:inherit; background:transparent; cursor:pointer; min-width:0; }
+  .cover-placeholder { width:48px; height:48px; flex:0 0 48px; display:grid; place-items:center; border-radius:11px; color:#06201d; background:linear-gradient(140deg,var(--accent),#a5f3e5); font-size:22px; font-weight:900; }
+  .show-copy,.episode-copy { display:flex; flex-direction:column; min-width:0; gap:5px; }
+  .show-copy strong,.episode-copy strong { font-size:13px; line-height:1.35; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .show-copy small,.episode-copy small { color:var(--text-muted); font-size:11px; }
+  .show-chevron { margin-left:auto; color:var(--text-muted); font-size:24px; }
+  .remove-show { position:absolute; right:10px; top:50%; transform:translateY(-50%); border:0; background:transparent; color:var(--text-muted); font-size:20px; cursor:pointer; }
+  .text-action,.quiet-action { border:0; background:transparent; color:var(--text-muted); cursor:pointer; font-size:12px; }
+  .episode-count { min-width:30px; height:30px; display:grid; place-items:center; border-radius:10px; background:var(--surface-strong); color:var(--accent); font-size:12px; font-weight:800; }
+  .filter-row { display:flex; flex-wrap:wrap; gap:7px; }
+  .filter-chip { border:1px solid var(--border); background:transparent; color:var(--text-muted); border-radius:999px; padding:8px 13px; font-size:12px; cursor:pointer; }
+  .filter-chip.chosen { color:var(--accent); border-color:var(--accent); background:var(--accent-soft); }
+  .episode-list { display:flex; flex-direction:column; gap:9px; }
+  .episode-card { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px 14px; padding:13px 15px; }
+  .episode-main { display:flex; align-items:center; gap:12px; min-width:0; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; padding:0; }
+  .episode-play { width:34px; height:34px; flex:0 0 34px; display:grid; place-items:center; border-radius:50%; background:var(--accent-soft); color:var(--accent); font-size:12px; }
+  .episode-tools { display:flex; align-items:center; gap:10px; }
+  .save-action { border:1px solid var(--border); background:var(--surface-strong); color:var(--text); border-radius:9px; padding:8px 10px; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; }
+  .save-action:disabled { opacity:.35; cursor:not-allowed; }
+  .saved-label { color:var(--accent); font-size:11px; font-weight:800; white-space:nowrap; }
+  .progress-track { grid-column:1/-1; height:4px; border-radius:99px; background:var(--border); overflow:hidden; }
+  .progress-track span { display:block; height:100%; background:var(--accent); transition:width .2s ease; }
+  .download-progress { color:var(--accent); font-size:11px; font-weight:800; }
+  .download-note,.download-error { grid-column:1/-1; margin:0; color:var(--text-muted); font-size:11px; }
+  .download-error { color:#fca5a5; }
+  .download-error button { border:0; background:transparent; color:var(--accent); text-decoration:underline; cursor:pointer; }
+  .empty-card { padding:24px; }
+  .empty-card strong { font-size:14px; }
+  .empty-card p { margin:7px 0 0; color:var(--text-muted); font-size:12px; line-height:1.6; }
+  @media(max-width:600px) {
+    .library-page { padding-top:22px; gap:27px; }
+    .page-heading { align-items:flex-start; }
+    .primary-action { padding:10px 12px; font-size:11px; }
+    .episode-card { grid-template-columns:minmax(0,1fr); }
+    .episode-tools { justify-content:flex-end; }
   }
 </style>
