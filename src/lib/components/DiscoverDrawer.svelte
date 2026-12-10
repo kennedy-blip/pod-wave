@@ -1,241 +1,132 @@
 <script>
-  let {
-    open = false,
-    subscriptions = [],
-    onClose,
-    onAddFeedUrl,
-    onImportOpml,
-    onExportOpml,
-    onImportBundle,
-    onExportBundle,
-    bundleCode = '',
-  } = $props();
-
-  let url = $state('');
-  let searchQ = $state('');
-  let country = $state('');
-  let searchResults = $state([]);
+  let { open = false, onClose, onAddFeedUrl, onGoToLibrary } = $props();
+  let search = $state('');
+  let country = $state('KE');
+  let results = $state([]);
   let searching = $state(false);
-  let subscribingFeedUrl = $state('');
-  let subscribeMessage = $state('');
-  let searchErr = $state('');
-  let opmlText = $state('');
-  let bundleInput = $state('');
+  let subscribing = $state('');
+  let message = $state('');
+  let error = $state('');
 
-  const COUNTRIES = [
-    { code: '', label: 'Worldwide' },
-    { code: 'KE', label: 'Kenya (Africa)' },
-    { code: 'NG', label: 'Nigeria (Africa)' },
-    { code: 'ZA', label: 'South Africa (Africa)' },
-    { code: 'US', label: 'United States (N. America)' },
-    { code: 'CA', label: 'Canada (N. America)' },
-    { code: 'GB', label: 'United Kingdom (Europe)' },
-    { code: 'DE', label: 'Germany (Europe)' },
-    { code: 'FR', label: 'France (Europe)' },
-    { code: 'IN', label: 'India (Asia)' },
-    { code: 'JP', label: 'Japan (Asia)' },
-    { code: 'BR', label: 'Brazil (S. America)' },
-    { code: 'AU', label: 'Australia (Oceania)' },
+  const regions = [
+    { code:'', label:'Worldwide' },
+    { code:'KE', label:'Kenya' },
+    { code:'ZA', label:'South Africa' },
+    { code:'NG', label:'Nigeria' },
+    { code:'GB', label:'United Kingdom' },
+    { code:'US', label:'United States' },
+    { code:'IN', label:'India' },
   ];
 
-  async function subscribeFeed(feedUrl) {
-    if (!feedUrl || subscribingFeedUrl) return;
-    subscribingFeedUrl = feedUrl;
-    subscribeMessage = '';
+  async function runSearch() {
+    if (!search.trim() || searching) return;
+    searching = true;
+    error = '';
+    message = '';
     try {
-      const added = await onAddFeedUrl?.(feedUrl);
-      subscribeMessage = added === false ? 'Could not subscribe. Check the feed URL and try again.' : 'Subscribed successfully. Open Library and select the show to view its episodes.';
-    } catch (error) {
-      subscribeMessage = `Subscription failed: ${error.message}`;
+      const params = new URLSearchParams({ q: search.trim() });
+      if (country) params.set('country', country);
+      const response = await fetch(`/api/search?${params}`);
+      if (!response.ok) throw new Error(`Search failed (HTTP ${response.status})`);
+      const data = await response.json();
+      results = data.results || [];
+      if (!results.length) message = 'No podcasts found. Try another search.';
+    } catch (err) {
+      error = err.message || 'Search is unavailable right now.';
     } finally {
-      subscribingFeedUrl = '';
+      searching = false;
     }
   }
 
-  async function runSearch() {
-    const q = searchQ.trim();
-    if (!q) return;
-    searching = true;
-    searchErr = '';
+  async function subscribe(feedUrl) {
+    if (!feedUrl || subscribing) return;
+    subscribing = feedUrl;
+    error = '';
+    message = '';
     try {
-      const params = new URLSearchParams({ q });
-      if (country) params.set('country', country);
-      const res = await fetch(`/api/search?${params.toString()}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      searchResults = data.results || [];
-    } catch (e) {
-      searchErr = e.message;
+      const ok = await onAddFeedUrl?.(feedUrl);
+      if (ok) message = 'Added to your library. You can start listening now.';
+      else error = 'We could not add this podcast. Check the feed and try again.';
+    } catch (err) {
+      error = err.message || 'Subscription failed.';
     } finally {
-      searching = false;
+      subscribing = '';
     }
   }
 </script>
 
 {#if open}
-  <div class="drawer-backdrop" role="dialog" aria-label="Discover and Add">
-    <div class="drawer glass-panel">
-      <div class="drawer-hdr">
-        <h3>Discover & Add</h3>
-        <button class="btn" onclick={onClose}>Close</button>
-      </div>
-      <p class="hint">
-        Your feeds, fetched for you — no catalog provided. Network requests use labelled <code>/api/proxy</code> (20 MB cap, SSRF-guarded).
-      </p>
+  <div class="discover-backdrop" role="presentation" onclick={(event) => event.target === event.currentTarget && onClose?.()}>
+    <section class="discover-panel" role="dialog" aria-modal="true" aria-label="Discover podcasts">
+      <header class="drawer-header">
+        <div><p class="eyebrow">FIND YOUR NEXT LISTEN</p><h2>Discover podcasts</h2></div>
+        <button class="close-button" onclick={onClose} aria-label="Close discover">×</button>
+      </header>
 
-      <div class="section">
-        <h4>Search Public RSS Directory</h4>
-        <div class="row">
-          <select bind:value={country} aria-label="Filter by country or region">
-            {#each COUNTRIES as c}
-              <option value={c.code}>{c.label}</option>
-            {/each}
-          </select>
-          <input bind:value={searchQ} type="search" placeholder="Search any podcast..." onkeydown={(e) => e.key === 'Enter' && runSearch()} />
-          <button class="btn btn-accent" onclick={runSearch} disabled={searching}>
-            {searching ? 'Searching…' : 'Search'}
-          </button>
+      <form class="search-form" onsubmit={(event) => { event.preventDefault(); runSearch(); }}>
+        <input bind:value={search} type="search" placeholder="Search shows, topics or creators" aria-label="Search podcasts" />
+        <select bind:value={country} aria-label="Search region">
+          {#each regions as region}<option value={region.code}>{region.label}</option>{/each}
+        </select>
+        <button class="search-button" type="submit" disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
+      </form>
+
+      {#if error}<p class="feedback error" role="alert">{error}</p>{/if}
+      {#if message}
+        <div class="feedback success" role="status">
+          <span>{message}</span>
+          {#if message.startsWith('Added')}<button onclick={onGoToLibrary}>Open Library</button>{/if}
         </div>
-        {#if searchErr}
-          <span class="badge badge-warn">{searchErr}</span>
-        {/if}
-        {#if searchResults.length > 0}
-          <div class="search-list">
-            {#each searchResults as item}
-              <div class="search-item">
-                <div class="search-meta">
-                  <strong>{item.title}</strong>
-                  <span>{item.author}</span>
-                </div>
-                <button class="btn btn-accent" onclick={() => subscribeFeed(item.feedUrl)} disabled={!!subscribingFeedUrl}>{subscribingFeedUrl === item.feedUrl ? 'Subscribing…' : 'Subscribe'}</button>
-              </div>
-            {/each}
-          </div>
-        {/if}
-        {#if subscribeMessage}
-          <span class="badge" role="status">{subscribeMessage}</span>
-        {/if}
+      {/if}
+
+      <div class="results">
+        {#each results as item}
+          <article class="result-card">
+            {#if item.artworkUrl}<img src={item.artworkUrl} alt="" />{:else}<span class="result-cover">{(item.title || 'P').slice(0,1).toUpperCase()}</span>{/if}
+            <div class="result-copy"><strong>{item.title}</strong><small>{item.author || 'Podcast'}</small></div>
+            <button class="subscribe-button" onclick={() => subscribe(item.feedUrl)} disabled={!item.feedUrl || !!subscribing}>{subscribing === item.feedUrl ? 'Adding…' : 'Add'}</button>
+          </article>
+        {/each}
       </div>
 
-      <div class="section">
-        <h4>Subscribe by RSS / Atom URL</h4>
-        <div class="row">
-          <input bind:value={url} type="url" placeholder="https://example.com/feed.xml" />
-          <button class="btn btn-accent" onclick={() => { if (url.trim()) { subscribeFeed(url.trim()); url = ''; } }} disabled={!!subscribingFeedUrl}>{subscribingFeedUrl ? 'Subscribing…' : 'Subscribe'}</button>
-        </div>
+      <div class="manual-add">
+        <div><h3>Add by RSS link</h3><p>Have a podcast feed URL? Paste it here.</p></div>
+        <form onsubmit={(event) => { event.preventDefault(); if (search.trim().startsWith('http')) subscribe(search.trim()); }}>
+          <input bind:value={search} type="url" placeholder="https://example.com/podcast.xml" aria-label="Podcast RSS feed URL" />
+          <button class="search-button" type="submit" disabled={!!subscribing}>Add feed</button>
+        </form>
       </div>
-
-      <div class="section">
-        <h4>OPML 2.0 Import / Export</h4>
-        <div class="row">
-          <button class="btn" onclick={onExportOpml}>Export OPML ({subscriptions.length} feeds)</button>
-        </div>
-        <textarea bind:value={opmlText} rows="3" placeholder="Paste OPML XML here..."></textarea>
-        <button class="btn" onclick={() => { if (opmlText.trim()) { onImportOpml?.(opmlText); opmlText = ''; } }}>Import OPML</button>
-      </div>
-
-      <div class="section">
-        <h4>POD-WAVE://v1: Bundle Codes</h4>
-        <div class="row">
-          <button class="btn" onclick={onExportBundle}>Generate Bundle Code</button>
-        </div>
-        {#if bundleCode}
-          <code class="code-box">{bundleCode}</code>
-        {/if}
-        <div class="row">
-          <input bind:value={bundleInput} type="text" placeholder="Paste POD-WAVE://v1:... code" />
-          <button class="btn" onclick={() => { if (bundleInput.trim()) { onImportBundle?.(bundleInput.trim()); bundleInput = ''; } }}>Import Code</button>
-        </div>
-      </div>
-    </div>
+    </section>
   </div>
 {/if}
 
 <style>
-  .drawer-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.45);
-    z-index: 40;
-    display: flex;
-    justify-content: flex-end;
-    padding: 14px;
-  }
-  .drawer {
-    width: min(460px, 100%);
-    height: 100%;
-    border-radius: 24px;
-    padding: 18px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .drawer-hdr {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .hint {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin: 0;
-  }
-  .section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .section h4 {
-    margin: 0;
-    font-size: 13px;
-  }
-  .row {
-    display: flex;
-    gap: 8px;
-  }
-  input,
-  select,
-  textarea {
-    flex: 1;
-    background: rgba(0, 0, 0, 0.25);
-    border: 1px solid var(--border);
-    color: var(--text);
-    border-radius: 12px;
-    padding: 8px 10px;
-    font-size: 12px;
-  }
-  .code-box {
-    font-size: 11px;
-    word-break: break-all;
-    background: rgba(0, 0, 0, 0.35);
-    padding: 8px;
-    border-radius: 10px;
-  }
-  .search-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-height: 220px;
-    overflow-y: auto;
-  }
-  .search-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 12px;
-    background: rgba(0, 0, 0, 0.25);
-  }
-  .search-meta {
-    display: flex;
-    flex-direction: column;
-    font-size: 12px;
-    min-width: 0;
-  }
-  .search-meta span {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
+  .discover-backdrop { position:fixed; inset:0; z-index:50; display:flex; justify-content:flex-end; background:rgba(2,8,13,.72); backdrop-filter:blur(5px); }
+  .discover-panel { width:min(560px,100%); height:100%; overflow-y:auto; padding:clamp(20px,4vw,34px); background:#101a24; border-left:1px solid var(--border); color:var(--text); display:flex; flex-direction:column; gap:22px; }
+  .drawer-header { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+  .eyebrow { margin:0 0 7px; color:var(--accent); font-size:10px; font-weight:800; letter-spacing:.16em; }
+  h2 { margin:0; font-size:25px; letter-spacing:-.04em; }
+  .close-button { width:36px; height:36px; border:1px solid var(--border); border-radius:11px; background:var(--surface-strong); color:var(--text); font-size:23px; cursor:pointer; }
+  .search-form { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; }
+  .search-form input { width:100%; }
+  .search-form select { max-width:140px; }
+  .search-button,.subscribe-button { border:0; border-radius:10px; padding:10px 13px; background:var(--accent); color:#06201d; font-size:12px; font-weight:800; cursor:pointer; white-space:nowrap; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .results { display:flex; flex-direction:column; gap:8px; }
+  .result-card { display:flex; align-items:center; gap:12px; padding:10px; border:1px solid var(--border); border-radius:13px; background:var(--surface); }
+  .result-card img,.result-cover { width:48px; height:48px; flex:0 0 48px; border-radius:9px; object-fit:cover; }
+  .result-cover { display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); font-weight:900; font-size:20px; }
+  .result-copy { display:flex; flex:1; min-width:0; flex-direction:column; gap:4px; }
+  .result-copy strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+  .result-copy small { color:var(--text-muted); font-size:11px; }
+  .feedback { padding:11px 13px; border-radius:10px; font-size:12px; }
+  .feedback.success { display:flex; justify-content:space-between; align-items:center; gap:12px; background:var(--accent-soft); color:var(--accent); }
+  .feedback.success button { border:0; background:transparent; color:var(--accent); text-decoration:underline; font-weight:800; cursor:pointer; }
+  .feedback.error { background:rgba(248,113,113,.1); color:#fca5a5; }
+  .manual-add { margin-top:auto; padding-top:20px; border-top:1px solid var(--border); }
+  .manual-add h3 { margin:0; font-size:14px; }
+  .manual-add p { margin:5px 0 12px; color:var(--text-muted); font-size:12px; }
+  .manual-add form { display:flex; gap:8px; }
+  .manual-add input { flex:1; width:100%; }
+  @media(max-width:480px) { .search-form { grid-template-columns:1fr 1fr; } .search-form input { grid-column:1/-1; } .search-form select { max-width:none; } }
 </style>
