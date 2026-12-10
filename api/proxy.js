@@ -1,5 +1,3 @@
-import { isIP } from 'node:net';
-
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 25000;
@@ -7,14 +5,16 @@ const TIMEOUT_MS = 25000;
 function isPrivateHost(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
-  const version = isIP(host);
-  if (version === 4) {
-    const [a, b] = host.split('.').map(Number);
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const octets = ipv4.slice(1).map(Number);
+    if (octets.some((part) => part > 255)) return true;
+    const [a, b] = octets;
     return a === 0 || a === 10 || a === 127 || a >= 224 ||
       (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
   }
-  if (version === 6) {
+  if (host.includes(':')) {
     const h = host.toLowerCase();
     return h === '::' || h === '::1' || h.startsWith('fc') || h.startsWith('fd') ||
       /^fe[89ab]/.test(h) || h.startsWith('::ffff:');
