@@ -31,6 +31,7 @@
   let activeTab = $state('home'); // 'home' | 'library'
   let activeDrawer = $state(null); // 'discover' | 'studio' | 'admin' | 'download' | 'gatekeeper'
   let filter = $state('all');
+  let selectedSubscriptionId = $state(null);
   let searchHistory = $state([]);
   let listeningHistory = $state([]);
 
@@ -119,6 +120,7 @@
       artworkUrl: parsed.artworkUrl,
     };
     await vaultPut('subscriptions', sub);
+    selectedSubscriptionId = subId;
     for (const ep of parsed.episodes) {
       const id = `${subId}:${ep.guid}`;
       const rec = {
@@ -351,6 +353,8 @@
         {subscriptions}
         {episodes}
         {filter}
+        {selectedSubscriptionId}
+        onSelectSubscription={(id) => (selectedSubscriptionId = id)}
         onSetFilter={(f) => (filter = f)}
         onPlayLatest={playLatest}
         onPlayEpisode={playEpisode}
