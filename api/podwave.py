@@ -62,6 +62,10 @@ class handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/api/parity":
+            root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            if root_dir not in sys.path:
+                sys.path.insert(0, root_dir)
+            from python_pod.tests import run_golden
             results = run_golden.run_all()
             passed = sum(1 for r in results if r["ok"])
             self._send_json(200, {"passed": passed, "total": len(results), "results": results})
@@ -118,8 +122,14 @@ class handler(BaseHTTPRequestHandler):
                 self._send_json(400, {"error": reason})
                 return
             try:
-                req = urllib.request.Request(target, headers={"User-Agent": "POD-WAVE-Proxy/1.0"})
-                with urllib.request.urlopen(req, timeout=12) as resp:
+                req = urllib.request.Request(
+                    target,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (compatible; POD-WAVE/1.0; +https://pod-wave.app)",
+                        "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, audio/*, */*",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
                     data = resp.read(MAX_BYTES + 1)
                     if len(data) > MAX_BYTES:
                         self._send_json(413, {"error": "20 MB cap exceeded"})
