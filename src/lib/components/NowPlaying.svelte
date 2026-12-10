@@ -12,7 +12,6 @@
     onTogglePlay,
     onSeek,
     onSkip,
-    onSeek,
     onSetRate,
     onStartSleep,
     onExtendSleep,
