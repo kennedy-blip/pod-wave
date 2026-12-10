@@ -4,6 +4,7 @@ import { enforceAiRateLimit } from '../src/lib/server/ai.js';
 
 const MAX_AUDIO_BYTES=24*1024*1024;
 const MAX_TRANSCRIPT_BYTES=2*1024*1024;
+export const config = { maxDuration: 60 };
 function privateIp(ip){
  const v=isIP(ip);
  if(v===4){const [a,b]=ip.split('.').map(Number);return a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&(b===168||b===0))||(a===198&&(b===18||b===19));}
@@ -25,20 +26,20 @@ function parseTimestamp(value){
  return parts.length===3?parts[0]*3600+parts[1]*60+parts[2]:parts.length===2?parts[0]*60+parts[1]:null;
 }
 function parseTranscriptText(raw){
- const source=String(raw||'').replace(/^\\uFEFF/,'').trim();
- const blocks=source.split(/\\r?\\n\\s*\\r?\\n/);
+ const source=String(raw||'').replace(/^\uFEFF/,'').trim();
+ const blocks=source.split(/\r?\n\s*\r?\n/);
  const segments=[];
  for(const block of blocks){
-  const lines=block.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+  const lines=block.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const timing=lines.find(line=>line.includes('-->'));
   if(!timing)continue;
-  const match=/(\\d{1,2}:\\d{2}(?::\\d{2})?[.,]\\d{1,3})\\s*-->\\s*(\\d{1,2}:\\d{2}(?::\\d{2})?[.,]\\d{1,3})/.exec(timing);
+  const match=/(\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3})/.exec(timing);
   if(!match)continue;
   const start=parseTimestamp(match[1]),end=parseTimestamp(match[2]);
-  const text=lines.slice(lines.indexOf(timing)+1).join(' ').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();
+  const text=lines.slice(lines.indexOf(timing)+1).join(' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
   if(text&&start!==null)segments.push({start,end:end??start,text:text.slice(0,1200)});
  }
- const transcript=segments.length?segments.map(s=>s.text).join(' '):source.replace(/^WEBVTT[^\\n]*\\n/i,'').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();
+ const transcript=segments.length?segments.map(s=>s.text).join(' '):source.replace(/^WEBVTT[^\n]*\n/i,'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
  if(!transcript)throw new Error('Publisher transcript was empty or in an unsupported format.');
  return {transcript:transcript.slice(0,120000),segments:segments.slice(0,4000),language:null,duration:segments.at(-1)?.end||null,source:'publisher-transcript'};
 }
