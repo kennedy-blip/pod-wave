@@ -146,8 +146,10 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const xml = await res.text();
       await ingestFeedXml(xml, url);
+      return true;
     } catch (err) {
       alert(`Could not fetch feed via /api/proxy: ${err.message}`);
+      return false;
     }
   }
 
