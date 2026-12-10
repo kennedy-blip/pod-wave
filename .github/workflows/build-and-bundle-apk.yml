@@ -54,6 +54,8 @@ jobs:
             cp -R android/app/src/main/java/com/podwave/app/plugins/. /tmp/podwave-native-plugins/
           fi
           rm -rf android
+          rm -f capacitor.config.js capacitor.config.json capacitor.config.ts
+          npx cap init "POD-WAVE" "com.podwave.app" --web-dir dist
           npx cap add android
           if [ "$(find /tmp/podwave-native-plugins -type f | wc -l)" -gt 0 ]; then
             mkdir -p android/app/src/main/java/com/podwave/app/plugins
