@@ -251,7 +251,7 @@
 
   <main class="main-content">
     {#if activeTab === 'home'}
-      <HomeTab {searchHistory} {listeningHistory} onSelectPodcast={quickOpenPodcast} />
+      <HomeTab {searchHistory} {listeningHistory} {subscriptions} onSelectPodcast={quickOpenPodcast} />
     {:else}
       <LibraryGrid
         {subscriptions}
