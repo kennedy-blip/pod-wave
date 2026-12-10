@@ -1,4 +1,4 @@
-import { cleanText, enforceAiRateLimit, groqChat } from './_lib/ai.js';
+import { cleanText, enforceAiRateLimit, groqChat } from '../src/lib/server/ai.js';
 
 function parseJson(raw) {
   const start=raw.indexOf('{'),end=raw.lastIndexOf('}');
