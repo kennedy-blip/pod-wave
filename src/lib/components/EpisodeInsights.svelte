@@ -1,5 +1,6 @@
 <script>
   import { vaultGet, vaultGetAll, vaultPut, vaultDelete } from '../db/vault.js';
+  import { getGroqApiKey } from '../ai/keyStore.js';
 
   let { episode = null, onSeek } = $props();
   let loading = $state(false);
@@ -41,7 +42,9 @@
     const id=episode.id;
     transcribing=true;error='';result=null;answer=null;chapters=[];
     try {
-      const response=await fetch('/api/transcribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(episode.transcriptUrl?{transcriptUrl:episode.transcriptUrl}:{audioUrl:episode.enclosureUrl})});
+      const headers={'Content-Type':'application/json'};
+      if(!episode.transcriptUrl){const key=await getGroqApiKey();if(!key)throw new Error('Add your Groq API key in Settings before transcribing audio.');headers['x-groq-api-key']=key;}
+      const response=await fetch('/api/transcribe',{method:'POST',headers,body:JSON.stringify(episode.transcriptUrl?{transcriptUrl:episode.transcriptUrl}:{audioUrl:episode.enclosureUrl})});
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||`Transcription failed (HTTP ${response.status})`);
       if(episode?.id!==id)return;
@@ -61,7 +64,9 @@
     if(mode==='chapters')chapters=[];
     const description=String(episode.description||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
     try {
-      const response=await fetch('/api/episode-insights',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      const apiKey=await getGroqApiKey();
+      if(!apiKey)throw new Error('Add your Groq API key in Settings before using episode AI.');
+      const response=await fetch('/api/episode-insights',{method:'POST',headers:{'Content-Type':'application/json','x-groq-api-key':apiKey},body:JSON.stringify({
         mode,title:episode.title||'Untitled episode',showTitle:episode.showTitle||'Podcast',
         description,transcript:source?.transcript||'',segments:source?.segments||[],
         duration:source?.duration||episode.durationSec||null,question:question.trim(),
