@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { getGroqApiKey } from '../ai/keyStore.js';
   let { searchHistory = [], listeningHistory = [], subscriptions = [], onSelectPodcast } = $props();
   let country = $state('ke');
   let trends = $state([]);
@@ -24,8 +25,10 @@
     if (!listeningHistory.length && !subscriptions.length) { recommendations = []; recommendationLoading = false; return; }
     recommendationLoading = true;
     try {
+      const apiKey = await getGroqApiKey();
+      if (!apiKey) { recommendations = []; recommendationLoading = false; return; }
       const candidates = items.slice(0, 24).map((item, index) => ({ id: `trend-${index}`, title: item.title, author: item.author, genre: item.genre }));
-      const response = await fetch('/api/recommendations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      const response = await fetch('/api/recommendations', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-groq-api-key': apiKey }, body: JSON.stringify({
         listeningHistory: listeningHistory.slice(0, 10),
         interests: [...new Set(subscriptions.flatMap((sub) => sub.categories || []))].slice(0, 16),
         candidates,
