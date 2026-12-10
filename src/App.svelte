@@ -49,6 +49,7 @@
   let envelopeDbfs = $state([]);
   let syncQueueDepth = $state(0);
   let bundleCode = $state('');
+  let downloadStates = $state({});
   let searchInputRef = $state(null);
 
   const smartSpeedExplanation = $derived(
@@ -138,6 +139,9 @@
     }
     subscriptions = await vaultGetAll('subscriptions');
     episodes = await vaultGetAll('episodes');
+    const cachedAudio = await vaultGetAll('audioCache');
+    const cachedIds = new Set(cachedAudio.filter((item) => item.blob?.size > 0).map((item) => item.episodeId));
+    episodes = episodes.map((ep) => ({ ...ep, cached: cachedIds.has(ep.id) }));
   }
 
   async function addFeedUrl(url) {
@@ -154,27 +158,62 @@
   }
 
   async function downloadEpisode(ep) {
+    if (!ep?.enclosureUrl || downloadStates[ep.id]?.status === 'downloading') return;
+    downloadStates = { ...downloadStates, [ep.id]: { status: 'downloading', progress: 0, message: 'Connecting…' } };
     try {
-      const fetchUrl = ep.enclosureUrl?.startsWith('/starter/')
+      if (navigator.storage?.persist) await navigator.storage.persist().catch(() => false);
+      const fetchUrl = ep.enclosureUrl.startsWith('/starter/')
         ? ep.enclosureUrl
         : `/api/proxy?url=${encodeURIComponent(ep.enclosureUrl)}`;
-      const res = await fetch(fetchUrl);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      await vaultPut('audioCache', {
-        episodeId: ep.id,
-        blob,
-        size: blob.size,
-        cachedAt: Date.now(),
-      });
+      const res = await fetch(fetchUrl, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`Download server returned HTTP ${res.status}`);
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html') || contentType.includes('xml') || contentType.includes('json')) {
+        throw new Error('The podcast host did not return an audio file.');
+      }
+      const total = Number(res.headers.get('content-length') || 0);
+      const chunks = [];
+      let received = 0;
+      if (res.body?.getReader) {
+        const reader = res.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.byteLength;
+          downloadStates = { ...downloadStates, [ep.id]: {
+            status: 'downloading',
+            progress: total > 0 ? Math.min(99, Math.round(received / total * 100)) : 0,
+            message: total > 0 ? `${(received / 1048576).toFixed(1)} MB of ${(total / 1048576).toFixed(1)} MB` : `${(received / 1048576).toFixed(1)} MB downloaded`,
+          } };
+        }
+      } else {
+        const buffer = await res.arrayBuffer();
+        chunks.push(buffer);
+        received = buffer.byteLength;
+      }
+      if (!received) throw new Error('The audio file was empty.');
+      const blob = new Blob(chunks, { type: contentType || 'audio/mpeg' });
+      await vaultPut('audioCache', { episodeId: ep.id, blob, size: blob.size, cachedAt: Date.now() });
+      const saved = await vaultGet('audioCache', ep.id);
+      if (!saved?.blob || saved.blob.size !== blob.size) {
+        throw new Error('Offline storage verification failed. Check available device storage and retry.');
+      }
       ep.cached = true;
       await vaultPut('episodes', ep);
-      episodes = [...episodes];
-      const objUrl = URL.createObjectURL(blob);
-      analyzeAudioOffThread(ep.id, objUrl);
+      episodes = episodes.map((item) => item.id === ep.id ? { ...item, cached: true } : item);
+      downloadStates = { ...downloadStates, [ep.id]: { status: 'complete', progress: 100, message: `${(blob.size / 1048576).toFixed(1)} MB saved for offline listening` } };
     } catch (err) {
-      alert(`Download failed: ${err.message}`);
+      downloadStates = { ...downloadStates, [ep.id]: { status: 'error', progress: 0, message: err?.name === 'QuotaExceededError' ? 'Not enough device storage. Free up space and retry.' : (err?.message || 'Download failed.') } };
     }
+  }
+
+  async function removeOfflineEpisode(ep) {
+    await vaultDelete('audioCache', ep.id);
+    const next = { ...ep, cached: false };
+    await vaultPut('episodes', next);
+    episodes = episodes.map((item) => item.id === ep.id ? next : item);
+    downloadStates = { ...downloadStates, [ep.id]: { status: 'idle', progress: 0, message: '' } };
   }
 
   async function quickOpenPodcast(title) {
@@ -261,13 +300,8 @@
   }
 
   onMount(async () => {
-    setTimeout(() => (showIntro = false), 1500);
     window.addEventListener('online', () => (online = true));
     window.addEventListener('offline', () => (online = false));
-    window.addEventListener('mousemove', (e) => {
-      document.documentElement.style.setProperty('--light-x', `${(e.clientX / window.innerWidth) * 100}%`);
-      document.documentElement.style.setProperty('--light-y', `${(e.clientY / window.innerHeight) * 100}%`);
-    });
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.code === 'Space') { e.preventDefault(); player.toggle(); }
