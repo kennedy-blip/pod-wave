@@ -1,16 +1,41 @@
 <script>
   import { onMount } from 'svelte';
-  let { searchHistory = [], listeningHistory = [], onSelectPodcast } = $props();
+  let { searchHistory = [], listeningHistory = [], subscriptions = [], onSelectPodcast } = $props();
   let country = $state('ke');
   let trends = $state([]);
   let loading = $state(false);
   let failed = $state(false);
+  let recommendations = $state([]);
+  let recommendationLoading = $state(false);
+  let recommendationRequest = 0;
 
   const countries = [
     { code:'ke', label:'Kenya' }, { code:'us', label:'Worldwide' },
     { code:'ng', label:'Nigeria' }, { code:'za', label:'South Africa' },
     { code:'gb', label:'United Kingdom' }, { code:'in', label:'India' },
   ];
+
+  $effect(() => {
+    if (trends.length) void loadRecommendations(trends);
+  });
+
+  async function loadRecommendations(items) {
+    const request = ++recommendationRequest;
+    if (!listeningHistory.length && !subscriptions.length) { recommendations = []; recommendationLoading = false; return; }
+    recommendationLoading = true;
+    try {
+      const candidates = items.slice(0, 24).map((item, index) => ({ id: `trend-${index}`, title: item.title, author: item.author, genre: item.genre }));
+      const response = await fetch('/api/recommendations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        listeningHistory: listeningHistory.slice(0, 10),
+        interests: [...new Set(subscriptions.flatMap((sub) => sub.categories || []))].slice(0, 16),
+        candidates,
+      }) });
+      if (!response.ok) throw new Error('Recommendations unavailable');
+      const data = await response.json();
+      if (request === recommendationRequest) recommendations = (data.picks || []).map((pick) => ({ ...items[Number(pick.id.replace('trend-', ''))], reason: pick.reason })).filter((item) => item.title);
+    } catch { if (request === recommendationRequest) recommendations = []; }
+    finally { if (request === recommendationRequest) recommendationLoading = false; }
+  }
 
   async function loadTrends() {
     loading = true;
@@ -45,6 +70,22 @@
           <button class="quick-pick" onclick={() => onSelectPodcast?.(title)}>{title}<span>↗</span></button>
         {/each}
       </div>
+    </section>
+  {/if}
+
+  {#if recommendations.length || recommendationLoading}
+    <section class="home-section">
+      <div class="section-title"><div><p class="eyebrow">YOUR LISTENING SIGNALS</p><h2>Picked for you</h2></div><span>AI-ranked from real catalog results</span></div>
+      {#if recommendationLoading}<p class="empty-message">Finding a few good matches…</p>{:else}
+        <div class="recommendation-grid">
+          {#each recommendations as item}
+            <button class="recommendation-card" onclick={() => onSelectPodcast?.(item.title)}>
+              {#if item.artworkUrl}<img src={item.artworkUrl} alt="" />{:else}<span class="trend-cover">{(item.title||'P').slice(0,1).toUpperCase()}</span>{/if}
+              <span class="recommendation-copy"><strong>{item.title}</strong><small>{item.author || item.genre || 'Podcast'}</small><em>{item.reason}</em></span><span class="trend-arrow">↗</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
     </section>
   {/if}
 
@@ -90,6 +131,13 @@
   .quick-picks { display:flex; flex-wrap:wrap; gap:8px; }
   .quick-pick { border:1px solid var(--border); border-radius:10px; padding:10px 13px; background:var(--surface); color:var(--text); font-size:12px; cursor:pointer; }
   .quick-pick span { margin-left:10px; color:var(--accent); }
+  .recommendation-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; }
+  .recommendation-card { display:flex; align-items:center; gap:11px; min-width:0; padding:11px; border:1px solid rgba(104,228,197,.24); border-radius:14px; background:linear-gradient(130deg,rgba(25,67,62,.48),var(--surface)); color:var(--text); text-align:left; cursor:pointer; }
+  .recommendation-card img { width:54px; height:54px; flex:0 0 54px; border-radius:10px; object-fit:cover; }
+  .recommendation-copy { display:flex; flex:1; min-width:0; flex-direction:column; gap:4px; }
+  .recommendation-copy strong { font-size:12px; }
+  .recommendation-copy small { color:var(--text-muted); font-size:10px; }
+  .recommendation-copy em { color:var(--accent); font-size:9px; line-height:1.4; font-style:normal; }
   .trend-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; }
   .trend-card { display:flex; align-items:center; gap:12px; min-width:0; padding:11px; border:1px solid var(--border); border-radius:14px; background:var(--surface); color:var(--text); text-align:left; cursor:pointer; }
   .trend-card:hover { border-color:var(--accent); background:var(--surface-strong); }

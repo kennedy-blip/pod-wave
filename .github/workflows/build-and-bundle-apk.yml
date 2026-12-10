@@ -31,7 +31,7 @@ jobs:
         run: npm run guard
 
       - name: Validate serverless API syntax
-        run: for file in api/*.js; do node --check "$file"; done
+        run: for file in api/*.js src/lib/server/*.js; do node --check "$file"; done
 
       - name: Python 3.12 Golden Vectors
         run: python3 python_pod/tests/run_golden.py

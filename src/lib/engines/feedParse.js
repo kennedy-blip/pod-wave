@@ -195,6 +195,9 @@ function parseRss(rss) {
       episodeNumber: intOrNone(text(child(item, 'episode')) || null),
       explicit: parseExplicit(text(child(item, 'explicit')) || null),
       description: desc,
+      transcriptUrl: attr(child(item, 'transcript'), 'url') || null,
+      transcriptType: attr(child(item, 'transcript'), 'type') || null,
+      chaptersUrl: attr(child(item, 'chapters'), 'url') || null,
     });
   }
 
@@ -264,6 +267,9 @@ function parseAtom(feed) {
       episodeNumber: intOrNone(text(child(entry, 'episode')) || null),
       explicit: parseExplicit(text(child(entry, 'explicit')) || null),
       description: desc,
+      transcriptUrl: attr(child(entry, 'transcript'), 'url') || null,
+      transcriptType: attr(child(entry, 'transcript'), 'type') || null,
+      chaptersUrl: attr(child(entry, 'chapters'), 'url') || null,
     });
   }
 

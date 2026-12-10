@@ -1,4 +1,6 @@
 <script>
+  import LibraryBackup from './LibraryBackup.svelte';
+
   let {
     subscriptions = [],
     episodes = [],
@@ -132,6 +134,8 @@
     {/if}
   </section>
 </section>
+
+<LibraryBackup />
 
 <style>
   .library-page { width:min(1080px,100%); margin:0 auto; padding:30px clamp(18px,4vw,44px) 150px; display:flex; flex-direction:column; gap:34px; color:var(--text); }
