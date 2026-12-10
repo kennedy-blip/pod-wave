@@ -5,7 +5,7 @@ const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 
 async function checkRateLimit(req) {
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.replace(/\\/+$/, '');
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/+$/, '');
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!redisUrl || !redisToken) {
     throw new Error('Distributed rate limiting is not configured');
