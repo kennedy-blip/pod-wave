@@ -1,61 +1,66 @@
-# POD-WAVE AI Experience Roadmap
+# POD-WAVE — AI listening experience and release roadmap
 
 ## Product direction
 
-POD-WAVE is moving toward an AI-assisted listening experience without turning the player into a cluttered dashboard. Listening remains the primary action; intelligence appears when a listener asks for it.
+POD-WAVE is an AI-assisted podcast player. Playback stays primary; AI tools are available in the expanded player when a listener chooses to use them. AI features must be grounded in publisher show notes or an episode transcript and must identify which source they used.
 
-## Phase 1 — Experience foundation (this change)
+## Delivered in this release
 
-- Give the compact player a stronger visual hierarchy, show artwork, progress indicator, and subtle playback activity.
-- Expand the player into a focused listening surface with artwork, seek controls, speed, sleep timer, and episode intelligence.
-- Add an AI episode brief generated from the episode's publisher-provided RSS description/show notes.
-- Keep the source boundary visible: this first release does not claim to analyze the audio or produce a transcript.
-- Keep the AI provider key on the server. The browser calls `/api/episode-insights`; it never receives the provider secret.
+### Groq provider migration
+- All text intelligence uses the Groq OpenAI-compatible chat-completions endpoint.
+- Default text model: `openai/gpt-oss-20b` (override with `GROQ_MODEL`).
+- Default transcription model: `whisper-large-v3-turbo` (override with `GROQ_TRANSCRIPTION_MODEL`).
+- No OpenAI key or OpenAI API endpoint is required.
+- Provider credentials remain server-side only.
 
-### Configuration
+### Transcript intelligence
+- Parse Podcasting 2.0 RSS transcript references.
+- Load public publisher transcripts, including WebVTT and SRT timing blocks, with bounded size and public-host validation.
+- If no publisher transcript is supplied, offer Groq Whisper transcription of the episode audio.
+- Audio transcription is capped at 24 MB per request to bound server memory and processing time. Longer episodes need a publisher transcript or a future chunked transcription pipeline.
+- Save transcripts locally in IndexedDB.
+- Generate an episode brief from show notes or transcript.
+- Ask questions about the current episode; transcript-backed answers can cite timestamped segments.
+- Suggest chapters only from transcript timestamps, then validate each suggested timestamp against a real segment before returning it.
+- Tap transcript citations or chapters to seek the player.
 
-Set these variables in the Vercel project environment and redeploy:
+### Personal listening intelligence
+- Persist recent searches and listened-to shows locally.
+- Rank recommendations with Groq using only real trending catalog candidates returned by POD-WAVE's existing catalog source.
+- Show a short reason for each recommendation; AI cannot invent a show outside the supplied catalog.
+- Save and delete personal episode takeaways locally.
+- Export/import subscriptions, episode metadata, listening progress, settings, transcripts and takeaways as a portable JSON backup. Downloaded audio is deliberately excluded.
 
-- `OPENAI_API_KEY` — required, server-side secret.
-- `OPENAI_MODEL` — optional; defaults to `gpt-4o-mini`.
-- `UPSTASH_REDIS_REST_URL` — required distributed rate-limit store URL.
-- `UPSTASH_REDIS_REST_TOKEN` — required server-side Upstash REST token.
+### Request protection
+- AI endpoints require the Upstash Redis REST rate-limit store and fail closed if it is unavailable.
+- Limits: episode intelligence 8/minute/IP; publisher transcript retrieval 10/minute/IP; audio transcription 2/minute/IP; recommendations 3/minute/IP.
+- Input/output sizes and upstream timeouts are bounded. Provider usage budgets and monitoring should also be enabled in the Groq console.
 
-Until the key is configured, the AI panel returns a clear setup message and the rest of POD-WAVE remains usable.
+## Vercel environment variables
 
-### Production safety gate
+Required:
+- `GROQ_API_KEY` — Groq secret key.
+- `UPSTASH_REDIS_REST_URL` — Upstash Redis REST URL.
+- `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis REST token.
 
-The endpoint now fails closed unless Upstash Redis REST is configured. It applies a distributed limit of five episode-brief requests per IP per 60-second window. The endpoint also bounds input length and upstream timeout. Add provider usage budgets and monitor spend before public launch; the IP limit is a basic abuse-control layer, not account-level entitlement management.
+Optional:
+- `GROQ_MODEL` — defaults to `openai/gpt-oss-20b`.
+- `GROQ_TRANSCRIPTION_MODEL` — defaults to `whisper-large-v3-turbo`.
 
-## Phase 2 — Transcript-aware intelligence
+Add these to the Vercel project environment settings, never to source code or GitHub, then redeploy.
 
-- Detect transcript references supplied by podcast RSS feeds (including Podcasting 2.0 transcript metadata).
-- Fetch and parse supported transcript formats safely.
-- Show a readable transcript with clear source attribution.
-- Add transcript-backed chapter suggestions and timestamp references only when the transcript/audio metadata supports them.
-- Clearly distinguish transcript-derived insights from show-notes-only briefs.
+## Remaining platform stage: authenticated cross-device sync
 
-## Phase 3 — Ask the episode
+Live cross-device synchronization is intentionally not claimed as complete. The current vault is local IndexedDB, and a real sync service needs a chosen identity provider, durable database, account ownership rules, conflict resolution, deletion/export semantics, and server-side authorization. The portable backup/import flow provides user-controlled transfer until that infrastructure is selected and configured. Do not sync private listening data to an anonymous shared endpoint.
 
-- Add a question box grounded in the available episode transcript or show notes.
-- Return citations to transcript segments or source passages.
-- Say when the available source does not contain an answer rather than inventing one.
-- Keep questions scoped to the currently selected episode.
-
-## Phase 4 — Personal listening intelligence
-
-- Local-first listening insights: recurring topics, saved takeaways, and completed episodes.
-- Listener-controlled preferences and data export/deletion.
-- Optional cross-device sync only after authenticated accounts and a durable backend are implemented.
-- Personalized recommendations should explain which listening signals influenced each suggestion.
-
-## Release checks
+## Release validation
 
 - `npm ci`
 - `npm run guard`
 - `npm run test:golden`
 - `npm run build`
-- Verify the AI route returns a helpful 503 without configuration and a structured brief with a valid key.
-- Verify long, empty, malformed, and HTML-heavy descriptions are rejected or safely normalized.
-- Verify playback, seek, sleep timer, offline downloads, and navigation still work with AI disabled.
-- Test the expanded player on narrow mobile screens and with reduced-motion enabled.
+- `node --check` all API handlers and shared server modules
+- Verify AI endpoints return useful setup errors when Groq or Upstash is not configured.
+- Verify malformed inputs, empty show notes, oversized audio/transcripts, private-network URLs, redirects, and rate-limit failures are rejected.
+- Verify transcript references, Q&A citations, chapters, local takeaways, backup import/export, recommendations, playback, seeking, sleep timer and offline downloads.
+- Test on narrow mobile screens and Android WebView before public rollout.
