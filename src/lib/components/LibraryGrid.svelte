@@ -3,6 +3,8 @@
     subscriptions = [],
     episodes = [],
     filter = 'all',
+    selectedSubscriptionId = null,
+    onSelectSubscription,
     onSetFilter,
     onPlayLatest,
     onPlayEpisode,
@@ -12,6 +14,7 @@
 
   const filteredEpisodes = $derived(
     episodes.filter((ep) => {
+      if (selectedSubscriptionId && ep.subId !== selectedSubscriptionId) return false;
       if (filter === 'unplayed') return !ep.playedReg?.value;
       if (filter === 'in-progress') return (ep.positionReg?.value || 0) > 0 && !ep.playedReg?.value;
       if (filter === 'downloaded') return ep.cached;
@@ -43,22 +46,30 @@
 
   <div class="sub-strip">
     {#each subscriptions as sub}
-      <div class="sub-card glass-panel squish-card">
-        <div class="sub-top">
-          <strong>{sub.title}</strong>
-          <span class="badge" class:badge-open={sub.license === 'open'}>
-            {sub.license === 'open' ? 'OPEN LICENSE' : 'UNKNOWN — personal use'}
+      <div class="sub-card glass-panel squish-card" class:selected={selectedSubscriptionId === sub.id}>
+        <button class="sub-select" onclick={() => onSelectSubscription?.(selectedSubscriptionId === sub.id ? null : sub.id)} aria-pressed={selectedSubscriptionId === sub.id}>
+          <span class="sub-top">
+            <strong>{sub.title}</strong>
+            <span class="badge" class:badge-open={sub.license === 'open'}>
+              {sub.license === 'open' ? 'OPEN LICENSE' : 'UNKNOWN — personal use'}
+            </span>
           </span>
-        </div>
-        <div class="sub-meta">
-          <span>{sub.author || 'RSS Feed'}</span>
-          <button class="btn-link" onclick={() => onUnsubscribe?.(sub.id)}>Unsubscribe</button>
-        </div>
+          <span class="sub-meta">
+            <span>{sub.author || 'RSS Feed'}</span>
+            <span>{episodes.filter((ep) => ep.subId === sub.id).length} episodes · {selectedSubscriptionId === sub.id ? 'Selected' : 'View episodes'}</span>
+          </span>
+        </button>
+        <button class="btn-link" onclick={() => onUnsubscribe?.(sub.id)}>Unsubscribe</button>
       </div>
     {/each}
   </div>
 
   <div class="ep-list">
+    {#if selectedSubscriptionId && filteredEpisodes.length === 0}
+      <div class="empty-state glass-panel">No episodes were found in this feed. Try refreshing the subscription or checking its RSS feed.</div>
+    {:else if filteredEpisodes.length === 0}
+      <div class="empty-state glass-panel">No episodes yet. Subscribe to a podcast or choose another feed.</div>
+    {/if}
     {#each filteredEpisodes as ep}
       <div class="ep-row glass-panel squish-card">
         <div class="ep-info">
@@ -137,6 +148,10 @@
     gap: 8px;
     font-size: 12px;
   }
+  .sub-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .sub-select { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 0; text-align: left; color: inherit; background: transparent; border: 0; cursor: pointer; }
+  .sub-select .sub-top, .sub-select .sub-meta { width: 100%; }
+  .empty-state { padding: 18px; border-radius: 14px; color: var(--text-muted); font-size: 13px; }
   .btn-link {
     background: none;
     border: none;
