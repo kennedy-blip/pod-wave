@@ -307,7 +307,18 @@
   <div class="grain-overlay" style="filter: url(#podwave-grain);"></div>
 
   {#if showIntro}
-    <div class="intro-splash" onclick={() => (showIntro = false)} role="button" tabindex="0">
+    <div
+      class="intro-splash"
+      onclick={() => (showIntro = false)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          showIntro = false;
+        }
+      }}
+      role="button"
+      tabindex="0"
+    >
       <div class="intro-logo">POD-WAVE</div>
       <div class="intro-sub">Tap to skip</div>
     </div>
