@@ -92,11 +92,70 @@
     await refreshLibrary();
   }
 
+  function discoverFeedLinks(html, pageUrl) {
+    const links = [];
+    const tags = String(html || '').match(/<link\\b[^>]*>/gi) || [];
+    for (const tag of tags) {
+      const attrs = {};
+      for (const match of tag.matchAll(/([\\w:-]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)) {
+        attrs[match[1].toLowerCase()] = (match[2] ?? match[3] ?? match[4] ?? '')
+          .replace(/&amp;/gi, '&').replace(/&#x2f;/gi, '/').replace(/&#47;/g, '/');
+      }
+      const rel = (attrs.rel || '').toLowerCase().split(/\\s+/);
+      const type = (attrs.type || '').toLowerCase();
+      if (!rel.includes('alternate') || !/(rss|atom|xml)/.test(type) || !attrs.href) continue;
+      try {
+        const candidate = new URL(attrs.href, pageUrl);
+        if (candidate.protocol === 'http:' || candidate.protocol === 'https:') links.push(candidate.href);
+      } catch { /* Ignore malformed feed-discovery links. */ }
+    }
+    return [...new Set(links)].slice(0, 4);
+  }
+
+  async function fetchFeedText(feedUrl) {
+    const response = await fetch(`/api/proxy?url=${encodeURIComponent(feedUrl)}`, {
+      headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml, */*' },
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`Feed provider returned HTTP ${response.status}`);
+    return await response.text();
+  }
+
   async function addFeedUrl(url) {
     try {
-      const res = await fetch(`/api/proxy?url=${encodeURIComponent(url)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      await ingestFeedXml(await res.text(), url);
+      let xmlText = await fetchFeedText(url);
+      try {
+        // Validate before writing anything to the local library.
+        parseFeed(xmlText);
+      } catch (initialError) {
+        const looksLikeHtml = /^\\s*(?:<!doctype\\s+html|<html\\b)/i.test(xmlText) ||
+          /unsupported feed root:\\s*html/i.test(initialError?.message || '');
+        if (!looksLikeHtml) throw initialError;
+
+        const discovered = discoverFeedLinks(xmlText, url);
+        if (!discovered.length) {
+          throw new Error('This address returned a webpage, not a podcast feed, and it does not advertise an RSS/Atom feed. Try the podcast RSS feed URL.');
+        }
+
+        let resolved = false;
+        let lastError = initialError;
+        for (const candidate of discovered) {
+          try {
+            const candidateText = await fetchFeedText(candidate);
+            parseFeed(candidateText);
+            xmlText = candidateText;
+            url = candidate;
+            resolved = true;
+            break;
+          } catch (candidateError) {
+            lastError = candidateError;
+          }
+        }
+        if (!resolved) {
+          throw new Error('The podcast webpage advertised a feed, but the feed could not be read. ' + (lastError?.message || 'Try another RSS URL.'));
+        }
+      }
+      await ingestFeedXml(xmlText, url);
       return true;
     } catch (error) {
       alert(`Could not add this podcast: ${error.message}`);
