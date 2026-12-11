@@ -36,7 +36,7 @@
         vaultGet('studio', `note:${id}`), vaultGetAll('studio'),
       ]);
       if (episode?.id !== id) return;
-      savedNote = savedNoteRecord?.text || '';
+      result = savedBrief?.result || null;\n      savedNote = savedNoteRecord?.text || '';
       note = savedNote;
       bookmarks = all.filter(item => item.episodeId === id && item.kind === 'bookmark').sort((a,b) => a.position - b.position);
       reflections = all.filter(item => item.episodeId === id && item.kind === 'reflection').sort((a,b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -64,7 +64,7 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `AI request failed (HTTP ${response.status})`);
       if (requestId !== token || episode?.id !== id) return;
-      result = data;
+      await vaultPut('studio', { id: \`brief:\${id}\`, episodeId: id, kind: 'brief', result: data, updatedAt: Date.now() });\n      result = data;
     } catch (err) {
       if (requestId === token) error = err?.message || 'Could not create the episode brief.';
     } finally {
