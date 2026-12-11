@@ -118,6 +118,9 @@
       cache: 'no-store',
     });
     if (!response.ok) throw new Error(`Feed provider returned HTTP ${response.status}`);
+    if (response.headers.get('x-podwave-proxy') !== 'feed-proxy') {
+      throw new Error('POD-WAVE feed proxy did not respond. The deployed API route is returning the app webpage instead of fetching the podcast feed. Refresh the app after the API deployment completes.');
+    }
     return await response.text();
   }
 
