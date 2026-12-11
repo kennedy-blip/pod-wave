@@ -14,6 +14,8 @@ import urllib.parse
 import urllib.request
 import zipfile
 import io
+import os
+import sys
 
 from python_pod.tests import run_golden
 
@@ -96,26 +98,54 @@ class handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/trends":
-            country = (qs.get("country") or ["us"])[0].strip().lower()
-            if len(country) != 2 or not country.isalpha():
-                country = "us"
-            try:
-                api_url = f"https://itunes.apple.com/{country}/rss/toppodcasts/limit=12/json"
+            requested_country = (qs.get("country") or ["us"])[0].strip().lower()
+            if len(requested_country) != 2 or not requested_country.isalpha():
+                requested_country = "us"
+
+            def fetch_chart(country_code):
+                api_url = f"https://itunes.apple.com/{country_code}/rss/toppodcasts/limit=12/json"
                 req = urllib.request.Request(api_url, headers={"User-Agent": "POD-WAVE-Trends/1.0"})
                 with urllib.request.urlopen(req, timeout=10) as resp:
-                    raw = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
-                entries = raw.get("feed", {}).get("entry", [])
-                results = []
-                for e in entries:
-                    title = (e.get("im:name") or {}).get("label") or ""
-                    author = (e.get("im:artist") or {}).get("label") or ""
-                    imgs = e.get("im:image") or []
-                    art = imgs[-1].get("label") if imgs else None
-                    cat = ((e.get("category") or {}).get("attributes") or {}).get("label") or ""
+                    payload = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
+                entries = payload.get("feed", {}).get("entry", [])
+                chart = []
+                for entry in entries:
+                    title = (entry.get("im:name") or {}).get("label") or ""
+                    author = (entry.get("im:artist") or {}).get("label") or ""
+                    images = entry.get("im:image") or []
+                    artwork = images[-1].get("label") if images else None
+                    genre = ((entry.get("category") or {}).get("attributes") or {}).get("label") or ""
                     if title:
-                        results.append({"title": title, "author": author, "artworkUrl": art, "genre": cat})
-                self._send_json(200, {"results": results, "country": country.upper()})
+                        chart.append({"title": title, "author": author, "artworkUrl": artwork, "genre": genre})
+                return chart
+
+            try:
+                results = fetch_chart(requested_country)
+                served_country = requested_country
+                fallback = False
+                if not results and requested_country != "us":
+                    results = fetch_chart("us")
+                    served_country = "us"
+                    fallback = bool(results)
+                self._send_json(200, {
+                    "results": results,
+                    "country": served_country.upper(),
+                    "requestedCountry": requested_country.upper(),
+                    "fallback": fallback
+                })
             except Exception as exc:
+                if requested_country != "us":
+                    try:
+                        results = fetch_chart("us")
+                        self._send_json(200, {
+                            "results": results,
+                            "country": "US",
+                            "requestedCountry": requested_country.upper(),
+                            "fallback": True
+                        })
+                        return
+                    except Exception:
+                        pass
                 self._send_json(502, {"error": f"trends failed: {exc}"})
             return
 
