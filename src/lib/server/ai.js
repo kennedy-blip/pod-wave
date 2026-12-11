@@ -25,7 +25,7 @@ export async function enforceAiRateLimit(req, res, scope, max = 5, windowSeconds
   const forwarded = req.headers?.['x-forwarded-for'] || req.headers?.['x-real-ip'] || 'unknown';
   const ip = String(forwarded).split(',')[0].trim().slice(0, 128) || 'unknown';
   const digest = createHash('sha256').update(ip).digest('hex').slice(0, 24);
-  const key = \`podwave:\${scope}:\${digest}\`;
+  const key = 'podwave:' + scope + ':' + digest;
 
   if (url && token) {
     try {
