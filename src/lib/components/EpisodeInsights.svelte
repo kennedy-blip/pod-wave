@@ -135,7 +135,7 @@
     let y = 230;
     const drawWrapped = (value, font, color, maxWidth, lineHeight, maxLines = 8) => {
       ctx.font = font; ctx.fillStyle = color;
-      const words = String(value || '').split(/\\s+/); let line = '', count = 0;
+      const words = String(value || '').split(/\s+/); let line = '', count = 0;
       for (const word of words) {
         const test = line ? line + ' ' + word : word;
         if (ctx.measureText(test).width > maxWidth && line) {
