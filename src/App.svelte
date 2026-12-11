@@ -94,14 +94,14 @@
 
   function discoverFeedLinks(html, pageUrl) {
     const links = [];
-    const tags = String(html || '').match(/<link\\b[^>]*>/gi) || [];
+    const tags = String(html || '').match(/<link\b[^>]*>/gi) || [];
     for (const tag of tags) {
       const attrs = {};
-      for (const match of tag.matchAll(/([\\w:-]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)) {
+      for (const match of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
         attrs[match[1].toLowerCase()] = (match[2] ?? match[3] ?? match[4] ?? '')
           .replace(/&amp;/gi, '&').replace(/&#x2f;/gi, '/').replace(/&#47;/g, '/');
       }
-      const rel = (attrs.rel || '').toLowerCase().split(/\\s+/);
+      const rel = (attrs.rel || '').toLowerCase().split(/\s+/);
       const type = (attrs.type || '').toLowerCase();
       if (!rel.includes('alternate') || !/(rss|atom|xml)/.test(type) || !attrs.href) continue;
       try {
@@ -128,8 +128,8 @@
         // Validate before writing anything to the local library.
         parseFeed(xmlText);
       } catch (initialError) {
-        const looksLikeHtml = /^\\s*(?:<!doctype\\s+html|<html\\b)/i.test(xmlText) ||
-          /unsupported feed root:\\s*html/i.test(initialError?.message || '');
+        const looksLikeHtml = /^\s*(?:<!doctype\s+html|<html\b)/i.test(xmlText) ||
+          /unsupported feed root:\s*html/i.test(initialError?.message || '');
         if (!looksLikeHtml) throw initialError;
 
         const discovered = discoverFeedLinks(xmlText, url);
