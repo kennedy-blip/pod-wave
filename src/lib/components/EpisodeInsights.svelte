@@ -38,6 +38,7 @@
       if (episode?.id !== id) return;
       result = savedBrief?.result || null;
       savedNote = savedNoteRecord?.text || '';
+      note = savedNote;
       bookmarks = all.filter(item => item.episodeId === id && item.kind === 'bookmark').sort((a,b) => a.position - b.position);
       reflections = all.filter(item => item.episodeId === id && item.kind === 'reflection').sort((a,b) => (a.createdAt || 0) - (b.createdAt || 0));
       answers = Object.fromEntries(reflections.map(item => [item.prompt, item.text]));
