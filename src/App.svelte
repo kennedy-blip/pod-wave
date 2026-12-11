@@ -12,6 +12,7 @@
   import NowPlaying from './lib/components/NowPlaying.svelte';
   import DiscoverDrawer from './lib/components/DiscoverDrawer.svelte';
   import SettingsTab from './lib/components/SettingsTab.svelte';
+  import InstallPrompt from './lib/components/InstallPrompt.svelte';
 
   let online = $state(typeof navigator !== 'undefined' ? navigator.onLine : true);
   let activeTab = $state('home');
@@ -296,6 +297,8 @@
     <button class="nav-item" class:active={activeTab === 'settings' && !activeDrawer} onclick={() => { activeTab = 'settings'; activeDrawer = null; }}>Settings</button>
     <button class="nav-item" class:active={activeDrawer === 'discover'} onclick={() => (activeDrawer = 'discover')}>Discover</button>
   </nav>
+
+  <InstallPrompt />
 
   <DiscoverDrawer
     open={activeDrawer === 'discover'}

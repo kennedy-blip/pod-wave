@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, 'arena/**']
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-and-bundle:
@@ -24,8 +28,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install web dependencies and Capacitor Android tooling
+        run: |
+          npm ci
+          npm install --no-save @capacitor/cli@^6 @capacitor/android@^6
 
       - name: Zero-TypeScript Guard
         run: npm run guard
@@ -36,20 +42,80 @@ jobs:
       - name: Python 3.12 Golden Vectors
         run: python3 python_pod/tests/run_golden.py
 
-      - name: Vite Build
+      - name: Build web application
         run: npm run build
 
-      - name: Capacitor Sync & Gradle AssembleRelease
+      - name: Generate Android project and build APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          npx cap sync android || true
-          if [ -d android ] && [ -f android/gradlew ]; then
-            cd android && ./gradlew assembleRelease
+          set -euo pipefail
+          mkdir -p /tmp/podwave-native-plugins
+          if [ -d android/app/src/main/java/com/podwave/app/plugins ]; then
+            cp -R android/app/src/main/java/com/podwave/app/plugins/. /tmp/podwave-native-plugins/
           fi
+          rm -rf android
+          rm -f capacitor.config.js capacitor.config.json capacitor.config.ts
+          npx cap init "POD-WAVE" "com.podwave.app" --web-dir dist
+          npx cap add android
+          if [ "$(find /tmp/podwave-native-plugins -type f | wc -l)" -gt 0 ]; then
+            mkdir -p android/app/src/main/java/com/podwave/app/plugins
+            cp -R /tmp/podwave-native-plugins/. android/app/src/main/java/com/podwave/app/plugins/
+          fi
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cd ..
+          APK_UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$APK_UNSIGNED"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/podwave-release.jks
+            test -s /tmp/podwave-release.jks
+            "$BUILD_TOOLS/apksigner" sign --ks /tmp/podwave-release.jks --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass "pass:$ANDROID_KEY_PASSWORD" --out pod-wave-android.apk "$APK_UNSIGNED"
+          elif [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            echo "::error::Persistent Android signing secrets are required for production releases. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+            exit 1
+          else
+            echo "::warning::Using a temporary signing key for this non-production validation build only."
+            keytool -genkeypair -v -keystore /tmp/podwave-release.jks -storepass podwave-temp -keypass podwave-temp -alias podwave -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=POD-WAVE CI Validation,O=POD-WAVE,C=KE"
+            "$BUILD_TOOLS/apksigner" sign --ks /tmp/podwave-release.jks --ks-pass pass:podwave-temp --key-pass pass:podwave-temp --out pod-wave-android.apk "$APK_UNSIGNED"
+          fi
+          "$BUILD_TOOLS/apksigner" verify --verbose pod-wave-android.apk
 
-      - name: Upload APK Artifact
-        if: always()
+      - name: Upload installable APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: podwave-release-apk
-          path: android/app/build/outputs/apk/release/*.apk
-          if-no-files-found: ignore
+          name: podwave-android-apk
+          path: pod-wave-android.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create version tag for main builds
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: release_tag
+        shell: bash
+        run: |
+          TAG="v1.0.0-build.${GITHUB_RUN_NUMBER}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        if: steps.release_tag.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: POD-WAVE ${{ steps.release_tag.outputs.tag }}
+          generate_release_notes: true
+          files: pod-wave-android.apk
+          body: |
+            Installable Android release build of POD-WAVE.
+            This APK is signed with the repository's persistent Android release keystore.

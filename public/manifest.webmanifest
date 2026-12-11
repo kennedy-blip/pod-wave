@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "POD-WAVE — Podcasts, All-In-One",
+  "short_name": "POD-WAVE",
+  "description": "Your personal podcast listening space.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#081018",
+  "theme_color": "#0b0e14",
+  "orientation": "any",
+  "icons": [{ "src": "/icons/pod-wave.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

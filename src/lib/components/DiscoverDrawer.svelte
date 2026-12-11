@@ -28,9 +28,14 @@
       const params = new URLSearchParams({ q: search.trim() });
       if (country) params.set('country', country);
       const response = await fetch(`/api/search?${params}`);
-      if (!response.ok) throw new Error(`Search failed (HTTP ${response.status})`);
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.toLowerCase().includes('application/json')) {
+        const preview = (await response.text()).slice(0, 120).replace(/\s+/g, ' ');
+        throw new Error(`Search API returned a non-JSON response (HTTP ${response.status}). Check the deployment's /api/search route.${preview ? ` Response: ${preview}` : ''}`);
+      }
       const data = await response.json();
-      results = data.results || [];
+      if (!response.ok) throw new Error(data.error || `Search failed (HTTP ${response.status})`);
+      results = Array.isArray(data.results) ? data.results : [];
       if (!results.length) message = 'No podcasts found. Try another search.';
     } catch (err) {
       error = err.message || 'Search is unavailable right now.';
