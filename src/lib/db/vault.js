@@ -27,7 +27,10 @@ export function openVault() {
       if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
   });
   return dbPromise;
 }
@@ -54,6 +57,42 @@ export async function vaultGetAll(store) {
   });
 }
 
+/*
+ * Svelte 5 $state values are reactive proxies. structuredClone(proxy) throws
+ * DataCloneError even when the underlying data is ordinary JSON. Walk the
+ * value into fresh plain objects first, while preserving IndexedDB-supported
+ * binary values such as Blob, ArrayBuffer and CryptoKey.
+ */
+function cloneForStorage(value, seen = new WeakMap()) {
+  if (value === null || typeof value !== 'object') return value;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return value;
+  if (typeof CryptoKey !== 'undefined' && value instanceof CryptoKey) return value;
+  if (value instanceof Date) return new Date(value.getTime());
+  if (value instanceof ArrayBuffer) return value.slice(0);
+  if (ArrayBuffer.isView(value)) return value.slice ? value.slice() : value;
+  if (seen.has(value)) return seen.get(value);
+
+  if (Array.isArray(value)) {
+    const output = [];
+    seen.set(value, output);
+    for (const item of value) output.push(cloneForStorage(item, seen));
+    return output;
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    if (typeof structuredClone === 'function') return structuredClone(value);
+    throw new TypeError('This value cannot be stored in the POD-WAVE library.');
+  }
+
+  const output = {};
+  seen.set(value, output);
+  for (const key of Object.keys(value)) {
+    output[key] = cloneForStorage(value[key], seen);
+  }
+  return output;
+}
+
 function toPlain(store, value) {
   if (store === 'audioCache') {
     return {
@@ -63,8 +102,7 @@ function toPlain(store, value) {
       cachedAt: value.cachedAt,
     };
   }
-  if (typeof structuredClone === 'function') return structuredClone(value);
-  return JSON.parse(JSON.stringify(value));
+  return cloneForStorage(value);
 }
 
 export async function vaultPut(store, value) {
@@ -92,9 +130,10 @@ export async function vaultDelete(store, key) {
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
-    const req = tx.objectStore(store).delete(key);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    tx.objectStore(store).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Storage deletion failed'));
+    tx.onabort = () => reject(tx.error || new Error('Storage deletion was aborted'));
   });
 }
 
