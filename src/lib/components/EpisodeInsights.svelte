@@ -64,7 +64,8 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `AI request failed (HTTP ${response.status})`);
       if (requestId !== token || episode?.id !== id) return;
-      await vaultPut('studio', { id: \`brief:\${id}\`, episodeId: id, kind: 'brief', result: data, updatedAt: Date.now() });\n      result = data;
+      await vaultPut('studio', { id: `brief:${id}`, episodeId: id, kind: 'brief', result: data, updatedAt: Date.now() });
+      result = data;
     } catch (err) {
       if (requestId === token) error = err?.message || 'Could not create the episode brief.';
     } finally {
