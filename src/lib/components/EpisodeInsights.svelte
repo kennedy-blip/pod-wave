@@ -122,20 +122,65 @@
     return [episode?.title || 'Episode brief', episode?.showTitle || 'POD-WAVE', '', result.summary, points ? `\nKey ideas\n${points}` : '', topics ? `\nTopics: ${topics}` : '', '', 'Made with POD-WAVE'].filter(Boolean).join('\n');
   }
 
+  function makeShareCard() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200; canvas.height = 1500;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Image export is not available in this browser.');
+    const bg = ctx.createLinearGradient(0, 0, 1200, 1500);
+    bg.addColorStop(0, '#102c32'); bg.addColorStop(1, '#09131f');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 1200, 1500);
+    ctx.fillStyle = '#68e4c5'; ctx.font = '800 30px Arial'; ctx.fillText('✦  POD-WAVE  /  EPISODE BRIEF', 84, 100);
+    ctx.fillStyle = '#ffffff'; ctx.font = '700 62px Arial';
+    let y = 230;
+    const drawWrapped = (value, font, color, maxWidth, lineHeight, maxLines = 8) => {
+      ctx.font = font; ctx.fillStyle = color;
+      const words = String(value || '').split(/\\s+/); let line = '', count = 0;
+      for (const word of words) {
+        const test = line ? line + ' ' + word : word;
+        if (ctx.measureText(test).width > maxWidth && line) {
+          ctx.fillText(line, 84, y); y += lineHeight; line = word; count++;
+          if (count >= maxLines) break;
+        } else line = test;
+      }
+      if (line && count < maxLines) { ctx.fillText(line, 84, y); y += lineHeight; }
+    };
+    drawWrapped(episode?.title || 'Episode brief', '700 62px Arial', '#ffffff', 1030, 76, 3);
+    y += 10;
+    drawWrapped(episode?.showTitle || 'Podcast', '400 30px Arial', '#91a3b0', 1030, 42, 1);
+    y += 55;
+    drawWrapped(result.summary, '400 34px Arial', '#e2eeee', 1030, 52, 7);
+    if (result.keyPoints?.length) {
+      y += 45; ctx.font = '700 34px Arial'; ctx.fillStyle = '#68e4c5'; ctx.fillText('KEY IDEAS', 84, y); y += 55;
+      for (const point of result.keyPoints.slice(0, 5)) {
+        ctx.fillStyle = '#68e4c5'; ctx.beginPath(); ctx.arc(96, y - 10, 7, 0, Math.PI * 2); ctx.fill();
+        drawWrapped(point, '400 28px Arial', '#d8e5e8', 990, 42, 2); y += 12;
+        if (y > 1320) break;
+      }
+    }
+    ctx.fillStyle = '#91a3b0'; ctx.font = '700 22px Arial'; ctx.fillText('MADE FOR CURIOUS LISTENERS  ·  POD-WAVE', 84, 1420);
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not render the share card.')), 'image/png'));
+  }
+
   async function shareBrief() {
     if (!result) return;
     const text = briefText();
     shareMessage = '';
     try {
-      if (navigator.share) await navigator.share({ title: `Episode brief: ${episode.title}`, text });
-      else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        shareMessage = 'Episode brief copied. You can paste it anywhere.';
+      const blob = await makeShareCard();
+      const file = new File([blob], 'pod-wave-episode-brief.png', { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ title: `Episode brief: ${episode.title}`, text, files: [file] });
       } else {
-        shareMessage = 'Sharing is not available in this browser.';
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url; link.download = 'pod-wave-episode-brief.png'; link.click();
+        URL.revokeObjectURL(url);
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+        shareMessage = 'Share card saved as a PNG. Brief text copied when clipboard access is available.';
       }
     } catch (err) {
-      if (err?.name !== 'AbortError') shareMessage = 'Could not open the share sheet. Try copying the brief text.';
+      if (err?.name !== 'AbortError') shareMessage = err?.message || 'Could not create the share card.';
     }
   }
 </script>
@@ -160,7 +205,7 @@
         {#if result.topics?.length}<div class="topic-list">{#each result.topics as topic}<span>{topic}</span>{/each}</div>{/if}
         <div class="brief-footer">Made for curious listeners · POD-WAVE</div>
       </article>
-      <div class="share-row"><button class="minor-button" onclick={shareBrief}>↗ Share episode brief</button><span class="source-note">Source: publisher show notes. No unsupported audio claims.</span></div>
+      <div class="share-row"><button class="minor-button" onclick={shareBrief}>↗ Share episode card</button><span class="source-note">Source: publisher show notes. No unsupported audio claims.</span></div>
       {#if result.questions?.length}
         <div class="reflection-block">
           <h4>Think about</h4>
