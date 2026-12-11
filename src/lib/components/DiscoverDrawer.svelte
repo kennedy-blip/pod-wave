@@ -19,23 +19,65 @@
     { code:'IN', label:'India' },
   ];
 
+  function normalizeAppleResults(payload) {
+    return (Array.isArray(payload?.results) ? payload.results : [])
+      .filter((item) => typeof item.feedUrl === 'string' && item.feedUrl)
+      .map((item) => ({
+        title: item.collectionName || item.trackName || 'Podcast',
+        author: item.artistName || '',
+        feedUrl: item.feedUrl,
+        artworkUrl: item.artworkUrl100 || item.artworkUrl60 || null,
+        genres: Array.isArray(item.genres) ? item.genres : [],
+      }));
+  }
+
+  async function searchAppleDirect(region) {
+    const params = new URLSearchParams({
+      media: 'podcast',
+      entity: 'podcast',
+      limit: '20',
+      term: search.trim(),
+    });
+    if (region) params.set('country', region);
+    const response = await fetch('https://itunes.apple.com/search?' + params.toString(), {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error('Apple Podcasts directory returned HTTP ' + response.status);
+    const payload = await response.json();
+    return normalizeAppleResults(payload);
+  }
+
   async function runSearch() {
     if (!search.trim() || searching) return;
     searching = true;
     error = '';
     message = '';
+    results = [];
     try {
       const params = new URLSearchParams({ q: search.trim() });
       if (country) params.set('country', country);
-      const response = await fetch(`/api/search?${params}`);
-      const contentType = response.headers.get('content-type') || '';
-      if (!contentType.toLowerCase().includes('application/json')) {
-        const preview = (await response.text()).slice(0, 120).replace(/\s+/g, ' ');
-        throw new Error(`Search API returned a non-JSON response (HTTP ${response.status}). Check the deployment's /api/search route.${preview ? ` Response: ${preview}` : ''}`);
+      let serverError = '';
+      try {
+        const response = await fetch(`/api/search?${params}`, { headers: { Accept: 'application/json' } });
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.toLowerCase().includes('application/json')) {
+          throw new Error(`Search API returned a non-JSON response (HTTP ${response.status}).`);
+        }
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `Search failed (HTTP ${response.status})`);
+        results = Array.isArray(data.results) ? data.results : [];
+      } catch (serverFailure) {
+        serverError = serverFailure?.message || 'Server search unavailable.';
+        // The browser makes a direct request as a second route if the Vercel
+        // function or its upstream connection is unavailable.
+        try {
+          results = await searchAppleDirect(country);
+          if (!results.length && country) results = await searchAppleDirect('');
+        } catch (browserFailure) {
+          throw new Error('Podcast search is temporarily unavailable. Server: ' + serverError + ' Browser fallback: ' + (browserFailure?.message || 'request failed'));
+        }
       }
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || `Search failed (HTTP ${response.status})`);
-      results = Array.isArray(data.results) ? data.results : [];
       if (!results.length) message = 'No podcasts found. Try another search.';
     } catch (err) {
       error = err.message || 'Search is unavailable right now.';

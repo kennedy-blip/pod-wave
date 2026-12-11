@@ -1,6 +1,5 @@
 <script>
   import { onMount } from 'svelte';
-  let installEvent = $state(null);
   let visible = $state(false);
   let dismissed = $state(false);
   let installed = $state(false);
@@ -11,9 +10,9 @@
     isWindows = /Windows/i.test(navigator.userAgent);
     const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     installed = standalone;
-    const beforeInstall = (event) => {
-      event.preventDefault();
-      installEvent = event;
+    // Do not cancel beforeinstallprompt: allowing the browser to handle it
+    // avoids suppressing its native install banner.
+    const beforeInstall = () => {
       if (!dismissed && !standalone) visible = true;
     };
     const installedHandler = () => { installed = true; visible = false; };
@@ -33,14 +32,9 @@
     };
   });
 
-  async function install() {
-    if (installEvent) {
-      installEvent.prompt();
-      await installEvent.userChoice;
-      installEvent = null;
-      visible = false;
-      return;
-    }
+  function install() {
+    // The browser's native prompt is handled by the browser. This control
+    // provides manual instructions on browsers that do not expose the event.
     showHelp = !showHelp;
   }
   function dismiss() { visible = false; dismissed = true; }
@@ -56,7 +50,7 @@
         <span class="help">In Microsoft Edge, select the three-dot menu → Apps → Install this site as an app. In Chrome, use Install POD-WAVE in the address bar or menu.</span>
       {/if}
     </div>
-    <button class="install-action" onclick={install}>{installEvent ? 'Install app' : 'How to install'}</button>
+    <button class="install-action" onclick={install}>How to install</button>
     <button class="close" aria-label="Dismiss install prompt" onclick={dismiss}>×</button>
   </aside>
 {/if}
