@@ -2,200 +2,224 @@
   import { vaultGet, vaultGetAll, vaultPut, vaultDelete } from '../db/vault.js';
   import { getGroqApiKey } from '../ai/keyStore.js';
 
-  let { episode = null, onSeek } = $props();
+  let { episode = null, positionSec = 0, onSeek } = $props();
   let loading = $state(false);
-  let transcribing = $state(false);
   let error = $state('');
   let result = $state(null);
-  let transcript = $state(null);
-  let question = $state('');
-  let answer = $state(null);
-  let chapters = $state([]);
-  let takeaways = $state([]);
   let note = $state('');
-  let showTranscript = $state(false);
+  let savedNote = $state('');
+  let bookmarks = $state([]);
+  let reflections = $state([]);
+  let answers = $state({});
+  let saving = $state(false);
+  let shareMessage = $state('');
   let requestId = 0;
 
   function fmt(value) {
-    const s=Math.max(0,Math.floor(Number(value)||0));
-    return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+    const s = Math.max(0, Math.floor(Number(value) || 0));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+  function cleanDescription(value) {
+    return String(value || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+/g, ' ').trim();
   }
 
   $effect(() => {
-    const id=episode?.id;
-    requestId+=1;
-    result=null;answer=null;chapters=[];error='';transcript=null;takeaways=[];note='';showTranscript=false;
-    if(id) void loadSaved(id);
+    const id = episode?.id;
+    requestId += 1;
+    result = null; error = ''; note = ''; savedNote = ''; bookmarks = []; reflections = []; answers = {}; shareMessage = '';
+    if (id) void loadSaved(id);
   });
 
   async function loadSaved(id) {
     try {
-      const [saved,all]=await Promise.all([vaultGet('studio',`transcript:${id}`),vaultGetAll('studio')]);
-      if(episode?.id!==id)return;
-      transcript=saved||null;
-      takeaways=all.filter(item=>item.episodeId===id&&item.kind==='takeaway').sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-    } catch { /* Local insights remain optional if storage is unavailable. */ }
+      const [savedNoteRecord, all] = await Promise.all([
+        vaultGet('studio', `note:${id}`), vaultGetAll('studio'),
+      ]);
+      if (episode?.id !== id) return;
+      savedNote = savedNoteRecord?.text || '';
+      note = savedNote;
+      bookmarks = all.filter(item => item.episodeId === id && item.kind === 'bookmark').sort((a,b) => a.position - b.position);
+      reflections = all.filter(item => item.episodeId === id && item.kind === 'reflection').sort((a,b) => (a.createdAt || 0) - (b.createdAt || 0));
+      answers = Object.fromEntries(reflections.map(item => [item.prompt, item.text]));
+    } catch { /* The player remains usable if local storage is unavailable. */ }
   }
 
-  async function transcribe() {
-    if(!episode?.enclosureUrl||transcribing)return;
-    const id=episode.id;
-    transcribing=true;error='';result=null;answer=null;chapters=[];
+  async function generateBrief() {
+    if (loading || !episode) return;
+    const id = episode.id, token = ++requestId;
+    loading = true; error = ''; result = null;
     try {
-      const headers={'Content-Type':'application/json'};
-      if(!episode.transcriptUrl){const key=await getGroqApiKey();if(!key)throw new Error('Add your Groq API key in Settings before transcribing audio.');headers['x-groq-api-key']=key;}
-      const response=await fetch('/api/transcribe',{method:'POST',headers,body:JSON.stringify(episode.transcriptUrl?{transcriptUrl:episode.transcriptUrl}:{audioUrl:episode.enclosureUrl})});
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(data.error||`Transcription failed (HTTP ${response.status})`);
-      if(episode?.id!==id)return;
-      transcript={...data,episodeId:id,createdAt:Date.now()};
-      await vaultPut('studio',{id:`transcript:${id}`,episodeId:id,kind:'transcript',...transcript});
-      await generate('brief',transcript);
-    } catch(err) { error=err.message||'Could not transcribe this episode.'; }
-    finally { transcribing=false; }
+      const apiKey = await getGroqApiKey();
+      if (!apiKey) throw new Error('Add your Groq API key in Settings before generating an episode brief.');
+      const response = await fetch('/api/episode-insights', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-groq-api-key': apiKey },
+        body: JSON.stringify({
+          mode: 'brief',
+          title: episode.title || 'Untitled episode',
+          showTitle: episode.showTitle || 'Podcast',
+          description: cleanDescription(episode.description),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || `AI request failed (HTTP ${response.status})`);
+      if (requestId !== token || episode?.id !== id) return;
+      result = data;
+    } catch (err) {
+      if (requestId === token) error = err?.message || 'Could not create the episode brief.';
+    } finally {
+      if (requestId === token) loading = false;
+    }
   }
 
-  async function generate(mode='brief',source=transcript) {
-    if(loading||!episode)return;
-    const id=episode.id,token=++requestId;
-    loading=true;error='';
-    if(mode==='brief')result=null;
-    if(mode==='ask')answer=null;
-    if(mode==='chapters')chapters=[];
-    const description=String(episode.description||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
-    try {
-      const apiKey=await getGroqApiKey();
-      if(!apiKey)throw new Error('Add your Groq API key in Settings before using episode AI.');
-      const response=await fetch('/api/episode-insights',{method:'POST',headers:{'Content-Type':'application/json','x-groq-api-key':apiKey},body:JSON.stringify({
-        mode,title:episode.title||'Untitled episode',showTitle:episode.showTitle||'Podcast',
-        description,transcript:source?.transcript||'',segments:source?.segments||[],
-        duration:source?.duration||episode.durationSec||null,question:question.trim(),
-      })});
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(data.error||`AI request failed (HTTP ${response.status})`);
-      if(requestId!==token||episode?.id!==id)return;
-      if(mode==='brief')result=data;
-      if(mode==='ask')answer=data;
-      if(mode==='chapters')chapters=data.chapters||[];
-    } catch(err) { if(requestId===token)error=err.message||'Could not create episode insights.'; }
-    finally { if(requestId===token)loading=false; }
-  }
-
-  async function removeTranscript() {
+  async function saveNote() {
     if (!episode) return;
-    await vaultDelete('studio', `transcript:${episode.id}`);
-    transcript = null; result = null; answer = null; chapters = []; showTranscript = false;
+    saving = true;
+    try {
+      const text = note.trim();
+      if (text) await vaultPut('studio', { id: `note:${episode.id}`, episodeId: episode.id, kind: 'episode-note', text, updatedAt: Date.now() });
+      else await vaultDelete('studio', `note:${episode.id}`);
+      savedNote = text;
+    } catch (err) { error = err?.message || 'Could not save this note.'; }
+    finally { saving = false; }
   }
 
-  async function saveTakeaway() {
-    const value=note.trim();
-    if(!value||!episode)return;
-    const item={id:`takeaway:${episode.id}:${Date.now()}`,episodeId:episode.id,kind:'takeaway',text:value,createdAt:Date.now()};
-    await vaultPut('studio',item);
-    takeaways=[item,...takeaways];note='';
+  async function addBookmark() {
+    if (!episode) return;
+    const position = Math.max(0, Math.floor(Number(positionSec) || 0));
+    if (bookmarks.some(item => Math.abs(item.position - position) < 3)) {
+      shareMessage = 'There is already a bookmark near this moment.';
+      return;
+    }
+    const item = { id: `bookmark:${episode.id}:${Date.now()}`, episodeId: episode.id, kind: 'bookmark', position, label: `Moment at ${fmt(position)}`, createdAt: Date.now() };
+    await vaultPut('studio', item);
+    bookmarks = [...bookmarks, item].sort((a,b) => a.position - b.position);
+    shareMessage = 'Listening moment bookmarked.';
   }
-  async function removeTakeaway(item) {
-    await vaultDelete('studio',item.id);
-    takeaways=takeaways.filter(x=>x.id!==item.id);
+
+  async function removeBookmark(item) {
+    await vaultDelete('studio', item.id);
+    bookmarks = bookmarks.filter(entry => entry.id !== item.id);
+  }
+
+  async function saveReflection(prompt) {
+    const text = String(answers[prompt] || '').trim();
+    const id = `reflection:${episode.id}:${encodeURIComponent(prompt)}`;
+    if (!text) {
+      await vaultDelete('studio', id);
+      reflections = reflections.filter(item => item.prompt !== prompt);
+      return;
+    }
+    const item = { id, episodeId: episode.id, kind: 'reflection', prompt, text, createdAt: Date.now() };
+    await vaultPut('studio', item);
+    reflections = [...reflections.filter(entry => entry.prompt !== prompt), item];
+  }
+
+  function briefText() {
+    if (!result) return '';
+    const points = (result.keyPoints || []).map(point => `• ${point}`).join('\n');
+    const topics = (result.topics || []).join(' · ');
+    return [episode?.title || 'Episode brief', episode?.showTitle || 'POD-WAVE', '', result.summary, points ? `\nKey ideas\n${points}` : '', topics ? `\nTopics: ${topics}` : '', '', 'Made with POD-WAVE'].filter(Boolean).join('\n');
+  }
+
+  async function shareBrief() {
+    if (!result) return;
+    const text = briefText();
+    shareMessage = '';
+    try {
+      if (navigator.share) await navigator.share({ title: `Episode brief: ${episode.title}`, text });
+      else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        shareMessage = 'Episode brief copied. You can paste it anywhere.';
+      } else {
+        shareMessage = 'Sharing is not available in this browser.';
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') shareMessage = 'Could not open the share sheet. Try copying the brief text.';
+    }
   }
 </script>
 
-<section class="insights-card" aria-label="POD-WAVE AI studio">
+<section class="insights-card" aria-label="POD-WAVE Episode Companion">
   <div class="insights-heading">
     <div class="insights-mark">✦</div>
-    <div><p class="insights-eyebrow">POD-WAVE INTELLIGENCE · GROQ</p><h3>Go beyond listening</h3></div>
-    <span class="ai-tag">AI</span>
+    <div><p class="insights-eyebrow">POD-WAVE · EPISODE COMPANION</p><h3>Your listening workspace</h3></div>
+    <span class="ai-tag">COMPANION</span>
   </div>
-  <p class="insights-intro">Create a brief from publisher notes or transcribe the audio for timestamped questions and chapter suggestions.</p>
+  <p class="insights-intro">Understand the episode, save moments that matter, and keep your own thoughts alongside it.</p>
 
-  {#if transcript}
-    <div class="transcript-status"><span>✓ Transcript saved on this device</span><small>{transcript.language ? transcript.language.toUpperCase() : 'Detected language'} · {transcript.segments?.length || 0} timed segments</small><button class="minor-button" onclick={removeTranscript}>Remove</button></div>
-  {:else}
-    <button class="insights-button secondary" onclick={transcribe} disabled={transcribing||(!episode?.enclosureUrl&&!episode?.transcriptUrl)}>{transcribing?'Loading transcript / transcribing audio…':'♫ Create transcript'}</button>
-    <p class="limit-note">Publisher transcripts load directly when available. Otherwise audio transcription supports files up to 24 MB per request and uses your Groq account quota.</p>
-  {/if}
-
-  <div class="action-row">
-    <button class="insights-button" onclick={()=>generate('brief')} disabled={loading}>{loading?'Working…':'✦ Generate episode brief'}</button>
-    {#if transcript}
-      <button class="minor-button" onclick={()=>showTranscript=!showTranscript}>{showTranscript?'Hide transcript':'Read transcript'}</button>
-    {/if}
-  </div>
-
-  {#if showTranscript&&transcript}
-    <div class="transcript-box">{#each (transcript.segments||[]) as segment,i}
-      <button class="transcript-line" onclick={()=>onSeek?.(segment.start)}><time>{fmt(segment.start)}</time><span>{segment.text}</span></button>
-    {/each}
-    {#if !transcript.segments?.length}<p>{transcript.transcript}</p>{/if}</div>
-  {/if}
-
-  {#if result}
-    <div class="insights-result">
-      <p class="summary">{result.summary}</p>
-      {#if result.keyPoints?.length}<h4>Key ideas</h4><ul>{#each result.keyPoints as point}<li>{point}</li>{/each}</ul>{/if}
-      {#if result.topics?.length}<div class="topic-list">{#each result.topics as topic}<span>{topic}</span>{/each}</div>{/if}
-      {#if result.questions?.length}<h4>Think about</h4><ul>{#each result.questions as item}<li>{item}</li>{/each}</ul>{/if}
-      <p class="source-note">Source: {result.source==='groq-transcript'?'Groq Whisper transcript':'publisher show notes'}. No unsupported audio claims.</p>
-    </div>
-  {/if}
-
-  {#if transcript}
-    <div class="tool-section">
-      <h4>Ask this episode</h4>
-      <form class="ask-row" onsubmit={(event)=>{event.preventDefault();generate('ask');}}>
-        <input bind:value={question} placeholder="Ask about a point in this episode…" aria-label="Question about this episode"/>
-        <button class="insights-button" type="submit" disabled={loading||!question.trim()}>Ask</button>
-      </form>
-      {#if answer}
-        <div class="answer-box"><p>{answer.answer}</p>
-          {#if answer.citations?.length}
-            <div class="citation-list"><strong>Transcript references</strong>
-              {#each answer.citations as index}
-                {@const segment=transcript.segments?.[index]}
-                {#if segment}<button onclick={()=>onSeek?.(segment.start)}><time>{fmt(segment.start)}</time> {segment.text}</button>{/if}
-              {/each}
+  <div class="brief-section">
+    <div class="section-heading"><div><h4>Episode brief</h4><p class="section-hint">Grounded in the publisher's episode notes.</p></div><button class="insights-button" onclick={generateBrief} disabled={loading}>{loading ? 'Generating…' : result ? 'Refresh brief' : '✦ Generate episode brief'}</button></div>
+    {#if result}
+      <article class="brief-card">
+        <div class="brief-card-top"><span>✦ POD-WAVE BRIEF</span><span>{result.source === 'publisher-show-notes' ? 'PUBLISHER NOTES' : 'EPISODE SOURCE'}</span></div>
+        <h4>{episode.title}</h4>
+        <p class="brief-show">{episode.showTitle || 'Podcast'}</p>
+        <p class="summary">{result.summary}</p>
+        {#if result.keyPoints?.length}<h5>Key ideas</h5><ul>{#each result.keyPoints as point}<li>{point}</li>{/each}</ul>{/if}
+        {#if result.topics?.length}<div class="topic-list">{#each result.topics as topic}<span>{topic}</span>{/each}</div>{/if}
+        <div class="brief-footer">Made for curious listeners · POD-WAVE</div>
+      </article>
+      <div class="share-row"><button class="minor-button" onclick={shareBrief}>↗ Share episode brief</button><span class="source-note">Source: publisher show notes. No unsupported audio claims.</span></div>
+      {#if result.questions?.length}
+        <div class="reflection-block">
+          <h4>Think about</h4>
+          <p class="section-hint">Write a response and save it privately with this episode.</p>
+          {#each result.questions as prompt}
+            <div class="reflection-item">
+              <label>{prompt}</label>
+              <textarea rows="2" maxlength="1200" value={answers[prompt] || ''} oninput={(event) => answers = {...answers, [prompt]: event.currentTarget.value}} placeholder="Your thoughts…"></textarea>
+              <div class="reflection-actions"><span>{reflections.some(item => item.prompt === prompt) ? 'Saved on this device' : 'Not saved yet'}</span><button class="minor-button" onclick={() => saveReflection(prompt)}>Save response</button></div>
             </div>
-          {/if}
-          <small>Grounded in {answer.source==='timestamped-transcript'?'timestamped transcript':'episode source text'}.</small>
+          {/each}
         </div>
       {/if}
-    </div>
-    <div class="tool-section">
-      <div class="section-heading"><h4>Suggested chapters</h4><button class="minor-button" onclick={()=>generate('chapters')} disabled={loading||!transcript.segments?.length}>Generate</button></div>
-      {#if chapters.length}
-        <div class="chapter-list">{#each chapters as chapter}<button onclick={()=>onSeek?.(chapter.startSec)}><time>{fmt(chapter.startSec)}</time><span><strong>{chapter.title}</strong><small>{chapter.summary}</small></span></button>{/each}</div>
-      {:else}<p class="limit-note">Create chapters from the transcript's real timestamps.</p>{/if}
-    </div>
-  {/if}
-
-  <div class="tool-section">
-    <h4>Save a takeaway</h4>
-    <div class="ask-row"><input bind:value={note} maxlength="500" placeholder="A thought worth keeping…" aria-label="Takeaway note"/><button class="insights-button" onclick={saveTakeaway} disabled={!note.trim()}>Save</button></div>
-    {#if takeaways.length}
-      <div class="takeaway-list">{#each takeaways as item}<div><p>{item.text}</p><button aria-label="Delete takeaway" onclick={()=>removeTakeaway(item)}>×</button></div>{/each}</div>
     {/if}
   </div>
+
+  <div class="tool-section">
+    <div class="section-heading"><div><h4>My episode notes</h4><p class="section-hint">Private notes saved on this device.</p></div><span class="saved-tag">{savedNote ? 'SAVED' : 'LOCAL'}</span></div>
+    <textarea bind:value={note} rows="3" maxlength="5000" placeholder="Write down an idea, reminder, or something you want to revisit…"></textarea>
+    <div class="section-heading"><span class="source-note">{note.length}/5000 characters</span><button class="insights-button" onclick={saveNote} disabled={saving || note.trim() === savedNote}>{saving ? 'Saving…' : 'Save notes'}</button></div>
+  </div>
+
+  <div class="tool-section">
+    <div class="section-heading"><div><h4>Listening bookmarks</h4><p class="section-hint">Save this moment at {fmt(positionSec)} and jump back later.</p></div><button class="insights-button" onclick={addBookmark}>＋ Bookmark moment</button></div>
+    {#if bookmarks.length}
+      <div class="bookmark-list">{#each bookmarks as item}
+        <div class="bookmark-item"><button class="bookmark-jump" onclick={() => onSeek?.(item.position)}><span class="bookmark-time">{fmt(item.position)}</span><span>{item.label}</span><small>Jump to moment ↗</small></button><button class="delete-button" aria-label="Delete bookmark" onclick={() => removeBookmark(item)}>×</button></div>
+      {/each}</div>
+    {:else}<p class="empty-hint">No bookmarks yet. Add one while listening to save a moment.</p>{/if}
+  </div>
+
+  {#if shareMessage}<p class="status-message" role="status">{shareMessage}</p>{/if}
   {#if error}<p class="insights-error" role="alert">{error}</p>{/if}
 </section>
 
 <style>
-  .insights-card{display:flex;flex-direction:column;gap:11px;padding:15px;border:1px solid rgba(104,228,197,.2);border-radius:16px;background:linear-gradient(135deg,rgba(37,102,91,.17),rgba(20,34,47,.7))}
-  .insights-heading{display:flex;align-items:center;gap:10px}.insights-mark{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:18px}
-  .insights-eyebrow{margin:0 0 3px;color:var(--accent);font-size:8px;font-weight:850;letter-spacing:.13em}h3{margin:0;color:var(--text);font-size:13px}
-  .ai-tag{margin-left:auto;padding:4px 7px;border:1px solid rgba(104,228,197,.28);border-radius:7px;color:var(--accent);font-size:9px;font-weight:800}
-  .insights-intro,.limit-note{margin:0;color:var(--text-muted);font-size:10px;line-height:1.6}.limit-note{font-size:9px}
-  .action-row,.ask-row,.section-heading{display:flex;align-items:center;gap:8px}.action-row{flex-wrap:wrap}
-  .insights-button,.minor-button{border:0;border-radius:9px;padding:9px 11px;background:var(--accent);color:#06201d;font-size:10px;font-weight:850;cursor:pointer}
-  .insights-button:disabled,.minor-button:disabled{opacity:.5;cursor:not-allowed}.insights-button.secondary{background:var(--surface-strong);color:var(--text);border:1px solid var(--border)}
+  .insights-card{display:flex;flex-direction:column;gap:13px;padding:15px;border:1px solid rgba(104,228,197,.2);border-radius:16px;background:linear-gradient(135deg,rgba(37,102,91,.17),rgba(20,34,47,.7))}
+  .insights-heading{display:flex;align-items:center;gap:10px}.insights-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:18px}
+  .insights-eyebrow{margin:0 0 3px;color:var(--accent);font-size:8px;font-weight:850;letter-spacing:.13em}h3{margin:0;color:var(--text);font-size:14px}
+  .ai-tag,.saved-tag{margin-left:auto;padding:5px 8px;border:1px solid rgba(104,228,197,.28);border-radius:7px;color:var(--accent);font-size:8px;font-weight:850;letter-spacing:.06em}
+  .insights-intro,.section-hint,.empty-hint{margin:0;color:var(--text-muted);font-size:10px;line-height:1.6}.section-hint{margin-top:3px;font-size:9px}
+  .brief-section,.tool-section,.reflection-block{display:flex;flex-direction:column;gap:10px}.tool-section,.reflection-block{padding-top:13px;border-top:1px solid var(--border)}
+  .section-heading,.share-row,.reflection-actions{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+  .insights-button,.minor-button{border:0;border-radius:9px;padding:9px 11px;background:var(--accent);color:#06201d;font-size:10px;font-weight:850;cursor:pointer}.insights-button:disabled{opacity:.5;cursor:not-allowed}
   .minor-button{background:var(--surface-strong);color:var(--accent);border:1px solid var(--border)}
-  .transcript-status{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--accent);font-size:10px}.transcript-status small{color:var(--text-muted)}
-  .transcript-box{max-height:220px;overflow:auto;padding:8px;border:1px solid var(--border);border-radius:10px;background:rgba(5,12,18,.45)}
-  .transcript-line{display:flex;gap:10px;width:100%;padding:6px;border:0;background:transparent;color:#c5d2d8;text-align:left;font-size:10px;line-height:1.55;cursor:pointer}.transcript-line:hover{background:var(--accent-soft)}time{flex:0 0 auto;color:var(--accent);font-variant-numeric:tabular-nums}
-  .insights-result,.tool-section{display:flex;flex-direction:column;gap:8px}.tool-section{padding-top:11px;border-top:1px solid var(--border)}.summary{margin:0;color:var(--text);font-size:12px;line-height:1.7}
-  h4{margin:0;color:var(--text);font-size:11px}.insights-result ul{margin:0;padding-left:18px;color:#c5d2d8;font-size:11px;line-height:1.7}.topic-list{display:flex;flex-wrap:wrap;gap:5px}.topic-list span{padding:5px 8px;border:1px solid var(--border);border-radius:99px;color:var(--accent);font-size:9px}
-  .source-note,.answer-box small{margin:0;color:var(--text-muted);font-size:9px}.ask-row input{flex:1;width:100%;font-size:10px}.answer-box{padding:10px;border:1px solid var(--border);border-radius:10px;background:rgba(5,12,18,.35)}.answer-box p{margin:0 0 7px;color:var(--text);font-size:11px;line-height:1.7}
-  .citation-list{display:flex;flex-direction:column;gap:4px;margin-bottom:7px}.citation-list strong{font-size:9px;color:var(--text-muted)}.citation-list button{display:flex;gap:8px;border:0;background:transparent;color:#c5d2d8;text-align:left;font-size:10px;cursor:pointer}
-  .section-heading{justify-content:space-between}.chapter-list,.takeaway-list{display:flex;flex-direction:column;gap:6px}.chapter-list button{display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid var(--border);border-radius:9px;background:var(--surface);text-align:left;cursor:pointer}.chapter-list span{display:flex;flex-direction:column;gap:3px}.chapter-list strong{font-size:10px;color:var(--text)}.chapter-list small{font-size:9px;color:var(--text-muted)}
-  .takeaway-list>div{display:flex;gap:8px;align-items:flex-start;padding:8px;border:1px solid var(--border);border-radius:9px}.takeaway-list p{flex:1;margin:0;font-size:10px;line-height:1.6;color:#c5d2d8}.takeaway-list button{border:0;background:transparent;color:var(--text-muted);cursor:pointer}
-  .insights-error{margin:0;color:#ffb2a9;font-size:10px;line-height:1.5}
+  .brief-card{padding:13px;border:1px solid rgba(104,228,197,.2);border-radius:13px;background:linear-gradient(145deg,rgba(8,24,29,.9),rgba(18,31,44,.94));box-shadow:0 10px 28px rgba(0,0,0,.14)}
+  .brief-card-top,.brief-footer{display:flex;justify-content:space-between;gap:8px;color:var(--accent);font-size:8px;font-weight:850;letter-spacing:.1em}
+  .brief-card h4{margin:12px 0 3px;color:var(--text);font-size:14px;line-height:1.4}.brief-show{margin:0 0 10px;color:var(--text-muted);font-size:10px}
+  .summary{margin:0;color:#e2eeee;font-size:11px;line-height:1.75}.brief-card h5{margin:12px 0 5px;color:var(--text);font-size:10px}
+  .brief-card ul{margin:0;padding-left:17px;color:#c5d2d8;font-size:10px;line-height:1.7}.topic-list{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}.topic-list span{padding:5px 8px;border:1px solid var(--border);border-radius:99px;color:var(--accent);font-size:9px}
+  .brief-footer{justify-content:flex-start;margin-top:13px;padding-top:9px;border-top:1px solid var(--border);color:var(--text-muted);font-size:7px}
+  .source-note{margin:0;color:var(--text-muted);font-size:9px;line-height:1.5}.reflection-item{display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid var(--border);border-radius:11px;background:rgba(5,12,18,.24)}
+  .reflection-item label{color:var(--text);font-size:10px;font-weight:700;line-height:1.5}.reflection-item textarea{width:100%;resize:vertical;font-size:10px;line-height:1.5}.reflection-actions span{color:var(--text-muted);font-size:8px}
+  textarea{width:100%;resize:vertical;min-height:68px;font-size:10px;line-height:1.6}.bookmark-list{display:flex;flex-direction:column;gap:6px}
+  .bookmark-item{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid var(--border);border-radius:10px;background:rgba(5,12,18,.25)}
+  .bookmark-jump{display:flex;align-items:center;gap:9px;flex:1;min-width:0;border:0;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+  .bookmark-time{padding:5px 7px;border-radius:7px;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:850;font-variant-numeric:tabular-nums}
+  .bookmark-jump span:nth-child(2){font-size:10px}.bookmark-jump small{margin-left:auto;color:var(--text-muted);font-size:8px;white-space:nowrap}
+  .delete-button{width:27px;height:27px;border:1px solid var(--border);border-radius:8px;background:var(--surface-strong);color:var(--text-muted);font-size:16px;cursor:pointer}
+  .status-message,.insights-error{margin:0;color:var(--accent);font-size:9px;line-height:1.5}.insights-error{color:#ffb2a9}
+  @media(max-width:480px){.insights-card{padding:12px}.section-heading{align-items:flex-start}.bookmark-jump{flex-wrap:wrap}.bookmark-jump small{margin-left:0}}
 </style>
